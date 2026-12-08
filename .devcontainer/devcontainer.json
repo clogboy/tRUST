@@ -3,8 +3,11 @@
   "build": { "dockerfile": "Dockerfile" },
 
   // Servo is a big build: SpiderMonkey, WebRender, ~1000 crates.
-  // Pick at least an 8-core / 32 GB machine; 16-core is much faster.
-  "hostRequirements": { "cpus": 8, "memory": "32gb", "storage": "64gb" },
+  // 4 cores / 16 GB / 32 GB is the largest machine this account gets without
+  // Codespaces billing set up: enough, but the first build is slow and disk is
+  // tight (watch `df -h`, `cargo clean` when switching profiles). Heavy release
+  // builds run in GitHub Actions (free for this public repo).
+  "hostRequirements": { "cpus": 4, "memory": "16gb", "storage": "32gb" },
 
   "features": {
     "ghcr.io/devcontainers/features/rust:1": { "profile": "minimal" },

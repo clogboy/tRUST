@@ -82,9 +82,11 @@ engine nog niet klaar, dan wacht het verzoek kort.
 3. Commit en push.
 
 **Engine (Codespaces)**
-1. Push deze repo naar GitHub en open een Codespace (Code → Codespaces, 8+ cores,
-   16 is veel sneller).
-2. `cargo build -p trust-browser`. De eerste Servo-build duurt lang (30–60 min).
+1. Open een Codespace (Code → Codespaces) op de machine met 4 cores: de grootste die
+   dit account zonder Codespaces-betaling krijgt. Met betaling ingesteld zijn 8 of 16
+   cores beschikbaar en veel sneller.
+2. `cargo build -p trust-browser`. De eerste Servo-build duurt op 4 cores lang
+   (schatting 1,5–2,5 uur); daarna gaan builds incrementeel. De schijf (32 GB) is krap.
 3. **Commit daarna `Cargo.lock`**: die legt vast welke Servo-versie iedereen gebruikt.
    De CI-build (`--locked`) faalt tot dat bestand er is.
 4. Draaien met beeld: open poort 6080 (wachtwoord `vscode`) en start
