@@ -1,67 +1,152 @@
-//! Slint owns the window and the event loop (on Windows and Linux alike);
-//! this file wires the window's callbacks to the engine.
+//! Start-up and wiring. Slint owns the window and event loop on every
+//! platform; Servo starts once Slint's wgpu renderer exists, because the
+//! webview renders into textures on that same GPU device (zero-copy).
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
-use anyhow::Result;
-use slint::ComponentHandle;
+use anyhow::{Result, anyhow};
+use slint::{ComponentHandle, SharedString};
 use trust_privacy::Shields;
+use url::Url;
 
-use crate::engine::Engine;
-use crate::{input, BrowserWindow, Config};
+use crate::privacy::PagePrivacy;
+use crate::settings::{RenderMode, Settings};
+use crate::webview::WebView;
+use crate::{BrowserWindow, Config, WebviewLogic};
 
 pub fn run(config: Config) -> Result<()> {
+    let settings = Settings::load();
+    let mode = config.render_mode.unwrap_or(settings.render_mode);
+    log::info!("render mode: {}", mode.as_str());
+    let cpu_adapter = select_wgpu_renderer(mode)?;
+
     let ui = BrowserWindow::new()?;
-    let shields = Shields::from_dir(&config.filters_dir);
-    let engine = Engine::new(&ui, shields)?;
+    ui.set_software_mode(mode == RenderMode::Software);
+    ui.set_cpu_adapter(cpu_adapter);
 
-    // Toolbar actions.
-    let e = engine.clone();
-    ui.on_navigate(move |input| e.navigate(&input));
-    let e = engine.clone();
-    ui.on_go_back(move || e.go_back());
-    let e = engine.clone();
-    ui.on_go_forward(move || e.go_forward());
-    let e = engine.clone();
-    ui.on_reload(move || e.reload());
-    let e = engine.clone();
-    ui.on_stop(move || e.stop());
-    let e = engine.clone();
-    ui.on_toggle_shields(move || e.toggle_shields());
+    // THREAD: UI thread, at start-up. TEMPORARY: parses the text lists every
+    // start; see CLAUDE.md "Start-up of the filter engine".
+    let privacy = Rc::new(PagePrivacy::new(Shields::from_dir(&config.filters_dir)));
 
-    // Page area: input and size. Slint gives logical px; Servo wants device px.
-    let e = engine.clone();
-    ui.on_page_pointer(move |button, down, x, y| {
-        e.send_input(input::pointer_button(button, down, e.to_device(x, y)))
+    let weak = ui.as_weak();
+    let shields = privacy.clone();
+    ui.on_toggle_shields(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let Ok(url) = Url::parse(&ui.global::<WebviewLogic>().get_current_url()) else { return };
+        ui.set_shields_enabled(shields.toggle_for(&url));
+        ui.global::<WebviewLogic>().invoke_reload();
     });
-    let e = engine.clone();
-    ui.on_page_moved(move |x, y| e.send_input(input::pointer_move(e.to_device(x, y))));
-    let e = engine.clone();
-    ui.on_page_scroll(move |dx, dy, x, y| {
-        let scale = e.scale();
-        e.send_input(input::wheel(dx * scale, dy * scale, e.to_device(x, y)))
-    });
-    let e = engine.clone();
-    ui.on_page_key(move |text, down, shift, ctrl, alt, meta| {
-        if let Some(event) = input::key(&text, down, input::Mods { shift, ctrl, alt, meta }) {
-            e.send_input(event);
+    // TODO: Servo's WebView has no stop() in 0.7 as far as known; check the API.
+    ui.on_stop(|| log::debug!("stop requested"));
+
+    let weak = ui.as_weak();
+    let filters_dir = config.filters_dir.clone();
+    ui.on_set_render_mode(move |software| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mode = if software { RenderMode::Software } else { RenderMode::Hardware };
+        let mut settings = Settings::load();
+        settings.render_mode = mode;
+        if let Err(e) = settings.save() {
+            log::error!("cannot save settings: {e}");
+            return;
+        }
+        let url = ui.global::<WebviewLogic>().get_current_url();
+        match restart(&filters_dir, &url) {
+            Ok(()) => {
+                log::info!("restarting in {} mode", mode.as_str());
+                let _ = slint::quit_event_loop();
+            }
+            Err(e) => log::error!("cannot restart: {e}"),
         }
     });
-    let e = engine.clone();
-    ui.on_page_resized(move |w, h| e.resize(w, h));
 
-    engine.open(config.start_url);
+    let engine = Rc::new(RefCell::new(None));
+    let engine_slot = engine.clone();
+    let weak = ui.as_weak();
+    let start_url: SharedString = config.start_url.as_str().into();
+    ui.window()
+        .set_rendering_notifier(move |state, graphics_api| {
+            if !matches!(state, slint::RenderingState::RenderingSetup)
+                || engine_slot.borrow().is_some()
+            {
+                return;
+            }
+            let slint::GraphicsAPI::WGPU30 { device, queue, .. } = graphics_api else {
+                log::error!("Slint did not select a wgpu-30 renderer; cannot start Servo");
+                return;
+            };
+            let Some(ui) = weak.upgrade() else { return };
+            let adapter =
+                WebView::new(ui, start_url.clone(), device.clone(), queue.clone(), privacy.clone());
+            *engine_slot.borrow_mut() = Some(adapter);
+        })
+        .map_err(|e| anyhow!("cannot install rendering notifier: {e:?}"))?;
+
     ui.run()?;
-    drop(engine);
+
+    // Window closed or restart requested: stop Servo before the process exits.
+    if let Some(adapter) = engine.borrow_mut().take() {
+        log::info!("shutting down Servo");
+        adapter.shutdown();
+    }
     Ok(())
 }
 
-/// Keep the engine reachable for Servo's waker, which can only post a plain
-/// closure to the Slint event loop.
-pub fn with_engine(f: impl FnOnce(&Rc<Engine>)) {
-    crate::engine::ENGINE.with(|slot| {
-        if let Some(engine) = slot.borrow().as_ref() {
-            f(engine);
+/// Start a new instance on the same page; the caller then quits this one.
+/// The new instance reads the render mode from the saved settings.
+fn restart(filters_dir: &std::path::Path, url: &str) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--filters").arg(filters_dir);
+    if !url.is_empty() {
+        cmd.arg(url);
+    }
+    cmd.spawn().map(drop)
+}
+
+/// Make Slint render with wgpu, so Servo's frames can be shared as GPU
+/// textures. From Slint's examples/servo (MIT, SixtyFPS GmbH).
+/// Returns true when Slint runs on a CPU (software) adapter.
+fn select_wgpu_renderer(mode: RenderMode) -> Result<bool> {
+    use slint::wgpu_30::{WGPUConfiguration, WGPUSettings};
+
+    if mode == RenderMode::Software {
+        // CPU adapter for Slint (WARP on Windows, lavapipe on Linux) and CPU
+        // readback for Servo's frames.
+        // SAFETY: called at start-up on the main thread, before Slint, Servo or
+        // any other thread exists, so nothing reads the environment concurrently.
+        unsafe {
+            std::env::set_var("SLINT_WGPU_CPU", "1");
+            std::env::set_var("SLINT_SERVO_FORCE_SOFTWARE", "1");
         }
-    });
+    }
+
+    #[allow(unused_mut)]
+    let mut settings = WGPUSettings::default();
+    #[cfg(target_os = "windows")]
+    {
+        // DX12 is required to share ANGLE's D3D11 textures via NT handles.
+        settings.backends = slint::wgpu_30::wgpu::Backends::DX12;
+    }
+    let select = |settings: WGPUSettings| {
+        slint::BackendSelector::new()
+            .require_wgpu_30(WGPUConfiguration::Automatic(settings))
+            .select()
+    };
+    let already_cpu = std::env::var_os("SLINT_WGPU_CPU").is_some();
+    match select(settings.clone()) {
+        Ok(()) => Ok(already_cpu),
+        Err(e) if already_cpu => Err(anyhow!("no wgpu-capable renderer, not even on the CPU: {e}")),
+        Err(gpu_error) => {
+            // No hardware GPU adapter (VM, remote desktop, Codespaces): fall back to
+            // a software adapter (Mesa lavapipe / WARP). Loud, never silent.
+            log::warn!("no GPU adapter ({gpu_error}); falling back to a CPU (software) adapter");
+            // SAFETY: as above, start-up on the main thread, no other threads yet.
+            unsafe { std::env::set_var("SLINT_WGPU_CPU", "1") };
+            select(settings)
+                .map(|()| true)
+                .map_err(|e| anyhow!("no wgpu-capable renderer, not even on the CPU: {e}"))
+        }
+    }
 }

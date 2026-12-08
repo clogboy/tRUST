@@ -28,8 +28,7 @@ fn ensure_known_scheme(url: Url, _input: &str) -> Result<Url, url::ParseError> {
 }
 
 fn looks_like_host(input: &str) -> bool {
-    !input.contains(char::is_whitespace)
-        && (input.contains('.') || input.starts_with("localhost"))
+    !input.contains(char::is_whitespace) && (input.contains('.') || input.starts_with("localhost"))
 }
 
 fn search(terms: &str) -> Url {
@@ -47,6 +46,8 @@ mod tests {
         assert_eq!(resolve_input("https://servo.org").as_str(), "https://servo.org/");
         assert_eq!(resolve_input("servo.org").as_str(), "https://servo.org/");
         assert_eq!(resolve_input("localhost:8080").as_str(), "https://localhost:8080/");
-        assert!(resolve_input("rust gpu browser").as_str().starts_with("https://duckduckgo.com/html/?q=rust+gpu"));
+        assert!(resolve_input("rust gpu browser")
+            .as_str()
+            .starts_with("https://duckduckgo.com/html/?q=rust+gpu"));
     }
 }

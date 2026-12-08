@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/trust-privacy",
     "crates/trust-browser",
@@ -13,20 +13,14 @@ license = "MPL-2.0"
 [workspace.dependencies]
 trust-privacy = { path = "crates/trust-privacy" }
 
-# UI toolkit. Keep slint and slint-build on the same version; the npm
-# package used for local checks (see README) should match too.
-slint = "1.19"
-slint-build = "1.19"
-
 url = "2"
 log = "0.4"
 env_logger = "0.11"
 anyhow = "1"
 
-# Servo is pulled from git. The first `cargo build` in Codespaces writes the
-# exact commit into Cargo.lock: COMMIT Cargo.lock so every machine and CI
-# builds the same engine. Upgrade deliberately with `cargo update -p servo`.
-servo = { git = "https://github.com/servo/servo", branch = "main" }
+# Servo (crates.io) and Slint (pinned git revision) are declared in
+# crates/trust-browser/Cargo.toml, in the version combination of Slint's
+# Servo example. COMMIT Cargo.lock so every machine and CI build the same.
 
 # Servo builds its dependencies in dev mode too: without optimisation it is
 # unusably slow, so optimise dependencies but keep our own crates quick to build.
@@ -41,8 +35,10 @@ debug = false
 debug = false
 lto = "thin"
 
-# Used by CI for downloadable builds.
+# Used by CI for downloadable test builds: fully optimised code (opt-level 3),
+# but no LTO and default codegen units, so a Servo build fits the 4-core /
+# 16 GB GitHub runners in reasonable time. Final releases can add LTO later.
 [profile.dist]
 inherits = "release"
-codegen-units = 1
+lto = false
 strip = true

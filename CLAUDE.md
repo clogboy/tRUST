@@ -21,14 +21,20 @@ overview. The user writes Dutch; reply in Dutch, keep code and comments in Engli
 
 ## Architecture
 
-- Slint owns the window and event loop. `ui/browser.slint` is compiled into the binary
-  by `crates/trust-browser/build.rs` (edition 1.19).
+- Slint owns the window and event loop and renders with wgpu. `ui/browser.slint` (which
+  imports `ui/webview.slint`) is compiled into the binary by `crates/trust-browser/build.rs`.
 - The UI's interface is the `BrowserWindow` component: `in` properties (state Rust
   sets) and callbacks (actions Rust handles). Wired in `app.rs`. Keep the UI free of
   logic that belongs in Rust; keep Rust free of layout.
-- `engine.rs`: Servo with an offscreen rendering context. Servo's `EventLoopWaker`
-  posts to Slint with `slint::invoke_from_event_loop`; the engine is reached through
-  the thread-local `ENGINE`. Frames go through `present_frame`.
+- `src/webview/` + `ui/webview.slint`: vendored from Slint's `examples/servo` (MIT,
+  `src/webview/LICENSE-MIT`). Keep changes there small and marked `tRUST:`; files we
+  changed say "tRUST: modified" at the top. Our hooks: `delegate.rs` (blocking, toolbar
+  state, popups), `webview.rs` (privacy passed in), `webview_events.rs` (address input via
+  `trust_privacy::resolve_input`), `webview.slint` (`shortcut` callback). When Slint's
+  example improves, diff against it and pull changes in.
+- `app.rs`: selects Slint's wgpu renderer, then starts Servo in the rendering notifier
+  (Servo needs Slint's wgpu device). `privacy.rs`: filter engine + blocked count.
+- The vendored code calls the window `MyApp`; `main.rs` aliases it to `BrowserWindow`.
 - `trust-privacy` must not depend on Servo or Slint.
 - Servo is embedded whole through its embedding API. Our own composition lives around
   it (UI, privacy, storage). Do not plan on swapping Servo internals (JS engine, layout);
@@ -61,24 +67,41 @@ waits (deserialising is fast, so the wait is short).
 
 ## Frames: no CPU copy (user's requirement)
 
-- Primary path: share Servo's GL texture with Slint's wgpu renderer on the GPU, no
-  CPU copy. Port it from Slint's `examples/servo` (git clone github.com/slint-ui/slint,
-  read the example's Cargo.toml for the Slint wgpu feature, wgpu and surfman versions,
-  and its per-platform modules): Linux = Vulkan external memory fd imported into GL;
-  Windows = D3D11 shared NT handle via ANGLE/Surfman, opened in D3D12. Keep the unsafe
-  interop in its own module (`gpu_share/` with one file per platform) behind a safe API.
-- Fallback path: the current readback in `present_frame`. Keep it, selected at runtime
-  when the GPU path cannot start (Codespaces has no GPU; old drivers). Log which path
-  is active. Never make the fallback the silent default on a machine with a GPU.
+- Primary path (vendored, `src/webview/rendering_context/`): Servo renders via Surfman
+  into a texture shared with Slint's wgpu renderer. Linux = Vulkan external memory fd
+  imported into GL (`vulkan.rs`); Windows = D3D11 shared NT handle via ANGLE, opened in
+  D3D12 (`directx.rs`; wgpu must run on DX12, set in `app.rs`).
+- Fallback: `try_create_gpu_context` falls back to `SoftwareRenderingContext` (CPU
+  readback) when the GPU context cannot be created, and logs `[GPU] ...`. Force it with
+  `SLINT_SERVO_FORCE_SOFTWARE=1`. Never make the fallback the silent default on a
+  machine with a GPU.
+- Render mode (`settings.rs`, `--render hardware|software`, toolbar toggle): chosen at
+  start-up only, because wgpu's adapter is fixed then; the toggle saves and restarts.
+  Software = `SLINT_WGPU_CPU=1` + `SLINT_SERVO_FORCE_SOFTWARE=1`. The toolbar shows the
+  path actually running (`cpu-adapter`, `zero-copy`), not the requested one.
+- Shutdown: after `ui.run()`, `app.rs` calls `SlintServoAdapter::shutdown()` to drop
+  Servo before exit; without it SpiderMonkey aborts at process exit. Nothing may hold
+  the adapter (or a wgpu queue) in a task that lives until thread-local teardown.
 - Codespaces cannot test the GPU path; the user tests it with the Windows CI build.
-- Respect the example's license (check the SPDX header of its files) when porting.
 
 ## Priorities
 
 1. Get the base building in Codespaces; commit `Cargo.lock`.
-2. Investigate the network-layer filter hook (rule 2), then move blocking there.
-3. Port GPU texture sharing (Frames).
-4. Serialised filter engine loaded in the background; automatic list updates.
+2. Verify the zero-copy path on a real Windows machine (CI build).
+3. Investigate the network-layer filter hook (rule 2), then move blocking there.
+4. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
+   - cosmetic filters: `adblock::Engine` cosmetic resources per URL -> inject CSS;
+   - scriptlets (`##+js`): load uBO's scriptlet resources into the engine, inject the
+     resulting script before page scripts;
+   - `$redirect=`: answer the request with the neutral resource via `load_web_resource`.
+   First find out whether Servo 0.7 can inject user stylesheets/scripts per page (look
+   for user content / user scripts in the `servo` crate); if not, design a small
+   upstreamable hook, like rule 2.
+   LICENSE: uBO scriptlets and uAssets are GPLv3. Downloading lists at runtime is fine;
+   do NOT bundle uBO scriptlet code into the binary without the user deciding on the
+   licensing consequences first.
+5. Serialised filter engine loaded in the background; automatic list updates.
+6. Back to a Slint release once servo/mozjs#831 is resolved.
 
 ## Known limits (do not oversell these to the user)
 
@@ -87,26 +110,18 @@ waits (deserialising is fast, so the wait is short).
 - A rare engine is itself a fingerprint; blocking does not make the user invisible.
 - Servo's multiprocess sandbox is less mature than Chromium's/Firefox's, esp. on Windows.
 
-## Servo API: where it is fragile
+## Versions: why they are what they are
 
-Servo's embedding API (`servo` crate, git dependency) changes often. Code in
-`crates/trust-browser` was written without compiling against a specific revision;
-every call into Servo is marked `SERVO-API`. When it does not compile:
-
-1. Find the locked revision in Cargo.lock and its source under
-   `~/.cargo/git/checkouts/servo-*/<rev>/`.
-2. Compare with `components/servo/examples/` and `ports/servoshell/`, and with Slint's
-   `examples/servo`, which embeds Servo in Slint the same way.
-   Typical drift: `WebViewBuilder::new` arguments, `SoftwareRenderingContext` vs
-   `OffscreenRenderingContext`, `read_to_image`, input event constructors
-   (`DevicePoint` vs `WebViewPoint`), the `KeyboardEvent` wrapper, `WebViewDelegate`
-   method names, where `webrender_api` units are re-exported, whether Servo needs a
-   resources dir or a rustls crypto provider installed at start-up.
-3. Check `euclid`, `keyboard-types`, `dpi` against `cargo tree -i <crate>` so they
-   match Servo's versions.
-
+- `servo = "0.7.0"` from crates.io (not git): stable API, no huge git clone.
+- Slint is pinned to git rev `5fa335de` (a 1.19 pre-release, before parley 0.12): the
+  newest Slint needs ICU4X 2.3 while mozjs pins `icu_capi =2.1.2` (servo/mozjs#831).
+  Both versions follow Slint's `examples/servo`; upgrade them together, guided by that
+  example's Cargo.toml. That Slint rev predates "editions", so `build.rs` sets none.
+- `tools/ui-check` uses the `slint-ui` npm package (1.19.1); close enough to the pinned
+  rev for checking syntax, but the Rust build is the authority.
+- On Windows, cargo needs `git config core.longpaths true` (Servo's test tree has long
+  paths); CI sets it.
 ## Rules
 
-- Commit `Cargo.lock`; upgrade Servo deliberately (`cargo update -p servo`).
-- Keep `slint`, `slint-build` and the `slint-ui` npm package on the same version.
+- Commit `Cargo.lock`; upgrade Servo and Slint deliberately and together.
 - The UI must stay previewable without Rust: no Rust-only types in `.slint` files.

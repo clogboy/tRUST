@@ -25,15 +25,15 @@ pub struct Shields {
 
 impl Shields {
     /// Build from list texts (each one a complete filter list).
-    pub fn from_lists<'a>(lists: impl IntoIterator<Item = &'a str>) -> Self {
+    pub fn from_lists<S: Into<String>>(lists: impl IntoIterator<Item = S>) -> Self {
         let mut set = FilterSet::new(false);
         let mut count = 0;
         for text in lists {
-            set.add_filter_list(text, ParseOptions::default());
+            set.add_filter_list(text.into(), ParseOptions::default());
             count += 1;
         }
         Self {
-            engine: Engine::from_filter_set(set, true),
+            engine: Engine::new_with_filter_set(set),
             rule_lists: count,
             allowed_sites: HashSet::new(),
         }
@@ -57,7 +57,7 @@ impl Shields {
             }
             Err(e) => log::warn!("no filter lists in {} ({e}): blocking nothing", dir.display()),
         }
-        let shields = Self::from_lists(texts.iter().map(String::as_str));
+        let shields = Self::from_lists(texts);
         log::info!("loaded {} filter lists from {}", shields.rule_lists, dir.display());
         shields
     }
@@ -67,8 +67,15 @@ impl Shields {
     }
 
     /// Should this request be cancelled?
-    /// `source` is the page that makes the request (the top-level document).
-    pub fn should_block(&self, request_url: &Url, source: Option<&Url>, is_document: bool) -> bool {
+    /// `source` is the page that makes the request (the top-level document);
+    /// `method` is the HTTP method (for `$method=` filters).
+    pub fn should_block(
+        &self,
+        request_url: &Url,
+        source: Option<&Url>,
+        is_document: bool,
+        method: &str,
+    ) -> bool {
         if !matches!(request_url.scheme(), "http" | "https") {
             return false;
         }
@@ -79,8 +86,8 @@ impl Shields {
         }
         let source_str = source.map(Url::as_str).unwrap_or("");
         let kind = if is_document { "document" } else { guess_request_type(request_url) };
-        match Request::new(request_url.as_str(), source_str, kind) {
-            Ok(req) => self.engine.check_network_request(&req).matched,
+        match Request::new(request_url.as_str(), source_str, kind, method) {
+            Ok(req) => self.engine.check_network_request(&req).should_block(),
             Err(_) => false,
         }
     }
@@ -131,17 +138,37 @@ mod tests {
         let mut shields = Shields::from_lists(["||tracker.example^", "@@||tracker.example/ok.js"]);
         let page = url("https://news.example/article");
 
-        assert!(shields.should_block(&url("https://tracker.example/t.js"), Some(&page), false));
-        assert!(!shields.should_block(&url("https://tracker.example/ok.js"), Some(&page), false));
-        assert!(!shields.should_block(&url("https://cdn.example/app.js"), Some(&page), false));
+        assert!(shields.should_block(
+            &url("https://tracker.example/t.js"),
+            Some(&page),
+            false,
+            "GET"
+        ));
+        assert!(!shields.should_block(
+            &url("https://tracker.example/ok.js"),
+            Some(&page),
+            false,
+            "GET"
+        ));
+        assert!(!shields.should_block(
+            &url("https://cdn.example/app.js"),
+            Some(&page),
+            false,
+            "GET"
+        ));
 
         shields.set_enabled_for(&page, false);
-        assert!(!shields.should_block(&url("https://tracker.example/t.js"), Some(&page), false));
+        assert!(!shields.should_block(
+            &url("https://tracker.example/t.js"),
+            Some(&page),
+            false,
+            "GET"
+        ));
     }
 
     #[test]
     fn never_blocks_local_schemes() {
         let shields = Shields::from_lists(["*"]);
-        assert!(!shields.should_block(&url("file:///tmp/ui/index.html"), None, true));
+        assert!(!shields.should_block(&url("file:///tmp/ui/index.html"), None, true, "GET"));
     }
 }

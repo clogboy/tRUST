@@ -1,7 +1,8 @@
 [package]
 name = "trust-browser"
 version.workspace = true
-edition.workspace = true
+# The webview module comes from Slint's example, which is edition 2024.
+edition = "2024"
 license.workspace = true
 description = "The tRUST browser: Servo engine, Slint UI, uBO-style blocking."
 build = "build.rs"
@@ -10,20 +11,43 @@ build = "build.rs"
 name = "trust"
 path = "src/main.rs"
 
+# Versions below follow Slint's examples/servo (the known-good combination):
+# keep them in step with that example when upgrading.
+
 [dependencies]
 trust-privacy.workspace = true
-servo.workspace = true
-slint.workspace = true
 url.workspace = true
 log.workspace = true
 env_logger.workspace = true
 anyhow.workspace = true
+# Settings file location (%APPDATA% / ~/.config).
+dirs = "6"
 
-# Must be the same versions Servo uses, or types will not match. If
-# `cargo build` reports two versions of one, align it: `cargo tree -i <crate>`.
-euclid = "0.22"
-keyboard-types = "0.8"
-dpi = "0.1"
+servo = "0.7.0"
+# Pinned to the last Slint revision before parley 0.12, which needs ICU4X 2.3
+# while mozjs pins icu_capi 2.1.2 (servo/mozjs#831). Move to a Slint release
+# once that is resolved. Keep tools/ui-check's slint-ui close to this version.
+slint = { git = "https://github.com/slint-ui/slint", rev = "5fa335de646b0b0ef22f7dc500810da78354e6df", features = ["unstable-winit-030", "unstable-wgpu-30", "renderer-femtovg-wgpu"] }
+
+surfman = "0.14.0"
+glow = "0.17.0"
+gleam = "0.15.1"
+image = "0.25.8"
+winit = "0.30.12"
+rustls = "0.23.34"
+euclid = "0.22.11"
+thiserror = "2.0.17"
+smol = "2.0.2"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+surfman = { version = "0.14.0", features = ["sm-angle-default"] }
+servo = { version = "0.7.0", features = ["no-wgl"] }
+windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Foundation", "Win32_Graphics_Dxgi_Common"] }
+wio = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ash = "0.38.0"
 
 [build-dependencies]
-slint-build.workspace = true
+gl_generator = "0.14.0"
+slint-build = { git = "https://github.com/slint-ui/slint", rev = "5fa335de646b0b0ef22f7dc500810da78354e6df" }
