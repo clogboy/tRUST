@@ -129,6 +129,9 @@ waits (deserialising is fast, so the wait is short).
   example's Cargo.toml. That Slint rev predates "editions", so `build.rs` sets none.
 - `tools/ui-check` uses the `slint-ui` npm package (1.19.1); close enough to the pinned
   rev for checking syntax, but the Rust build is the authority.
+- Windows needs `libEGL.dll` + `libGLESv2.dll` (ANGLE) beside `trust.exe`: built by
+  mozangle (`build_dlls`, via servo's `no-wgl`) into `build/mozangle-*/out/`; CI's package
+  step copies them and fails if missing. Without them: panic "egl function was not loaded".
 - On Windows, cargo needs `git config core.longpaths true` (Servo's test tree has long
   paths); CI sets it.
 ## Rules

@@ -115,8 +115,16 @@ jobs:
           target="${CARGO_TARGET_DIR:-target}"
           mkdir -p dist/trust
           cp "$target/dist/${{ matrix.exe }}" dist/trust/
-          # Runtime DLLs some dependencies place beside the exe (e.g. ANGLE on Windows).
-          find "$target/dist" -maxdepth 1 \( -name '*.dll' -o -name '*.so' \) -exec cp {} dist/trust/ \; || true
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            # ANGLE: Servo's no-wgl feature has mozangle build libEGL.dll and
+            # libGLESv2.dll into its OUT_DIR; surfman loads them at run time from
+            # beside the exe. Take the newest build (the cache may hold old ones).
+            for dll in libEGL.dll libGLESv2.dll; do
+              src=$(ls -t "$target"/dist/build/mozangle-*/out/$dll 2>/dev/null | head -1)
+              [ -n "$src" ] || { echo "::error::$dll not found in mozangle's build output"; exit 1; }
+              cp "$src" dist/trust/
+            done
+          fi
           # Only lists whose licence allows redistribution (filters/lists.txt).
           bash scripts/fetch-filters.sh --bundle dist/trust/filters/cache
           # Licences: ours, the texts we rely on, and every crate in the binary.

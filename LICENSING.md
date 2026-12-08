@@ -49,7 +49,7 @@ bundled inside it.
 | Component | Via | Licence | Notes |
 |---|---|---|---|
 | SpiderMonkey | `mozjs_sys` | MPL-2.0 | Bundles some third-party code (e.g. ICU data under Unicode-3.0) |
-| ANGLE (Windows) | `mozangle` | BSD-3-Clause | |
+| ANGLE (Windows) | `mozangle` | BSD-3-Clause | Shipped as `libEGL.dll` and `libGLESv2.dll` beside `trust.exe` |
 | HarfBuzz | `harfbuzz-sys` | MIT ("Old MIT") | Compiled in |
 | AWS-LC (crypto) | `aws-lc-sys` | ISC, Apache-2.0, MIT, BSD-3-Clause | |
 | FreeType, Fontconfig (Linux) | system libraries | FreeType Licence / MIT-style | Linked dynamically from the user's system, not shipped |
