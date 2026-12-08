@@ -51,10 +51,22 @@ overview and LICENSING.md for licences. The user writes Dutch; reply in Dutch, k
    TEMPORARY. Target: a `Send + Sync` filter that Servo's net code calls directly, with
    one shared filter engine (`Arc`). Check whether `adblock::Engine` is `Sync` with its
    default features (regex caching may make it `!Sync`; adjust features if so).
-   **First investigation once the build works:** in the locked Servo source
-   (`components/net/`), find where fetches start and where `load_web_resource` is
-   triggered; report whether a public hook exists, and if not, design the smallest
-   upstreamable hook (an embedder-provided request filter on `ServoBuilder`).
+   **Findings (servo-net 0.7.0):** no public hook. Every fetch calls
+   `RequestInterceptor::intercept_request` (`fetch/methods.rs:546`, behind a tokio
+   mutex), which builds a `WebResourceRequest` (method, url, headers, `destination`,
+   `referrer_url`, `is_for_main_frame`, `is_redirect`), sends
+   `NetToEmbedderMsg::WebResourceRequested` to the embedder and awaits the reply: one
+   round-trip through the UI thread per request. `ServoBuilder` only offers `opts`,
+   `preferences`, `event_loop_waker`, `protocol_registry`.
+   **Design for the upstream PR:** `ServoBuilder::request_filter(Arc<dyn RequestFilter>)`
+   with `trait RequestFilter: Send + Sync { fn filter(&self, &WebResourceRequest)
+   -> RequestFilterResult }` (`Allow` / `Block` / `Respond { headers, body }`),
+   called on the net thread in `intercept_request` before the embedder message;
+   only `Allow` falls through to the existing delegate route. The request's own
+   origin (`Request::origin` / client URL) should be added to `WebResourceRequest`
+   so the filter does not depend on `webview.url()`. `destination` is
+   `content_security_policy::Destination` (Script, Image, Style, Document, ...):
+   map it to adblock's request type instead of guessing from the URL.
 3. **No CPU copies between layers.** "Zero-copy" here means: never through RAM. One
    GPU-side copy is allowed (Servo is GL, Slint is Vulkan/D3D12, so the shared texture
    is blitted and flipped once on the GPU). Readback is only for the no-GPU fallback.
@@ -86,32 +98,46 @@ waits (deserialising is fast, so the wait is short).
 
 ## Priorities
 
-1. Done: base builds in Codespaces; `Cargo.lock` committed.
-2. Verify the zero-copy path on a real Windows machine (CI build).
-3. Linux packages that install by the rules. Now: pacman (`packaging/arch/PKGBUILD`,
-   CI job `package-arch` repackages the Linux build in an Arch container, checked with
-   namcap); the user tests it on CachyOS. Installed command is `trust-browser` (`trust`
-   is p11-kit's on Arch); app id `trust-browser` (`app.rs` `APP_ID`) must match the
-   desktop file. Filter lookup order is in `main.rs` `find_filters_dir`. Flatpak/`.deb`
-   later, on request.
-4. Investigate the network-layer filter hook (rule 2), then move blocking there.
-5. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
+Done: base builds (Codespaces, CI); zero-copy verified on Windows by the user (green
+GPU); pacman package; `$redirect=` stand-ins (`trust-privacy/src/resources.rs`, our own
+MPL code under uBO's resource names; `Verdict::Redirect` served in `delegate.rs`).
+
+Pacman notes: `packaging/arch/PKGBUILD`, CI job `package-arch` repackages the Linux
+build in an Arch container, checked with namcap. Installed command `trust-browser`
+(`trust` is p11-kit's on Arch); app id `trust-browser` (`app.rs` `APP_ID`) must match the
+desktop file. Filter lookup order: `main.rs` `find_filters_dir`.
+
+1. HIGH (user's call): filter engine off the UI thread.
+   - Serialised engine (adblock `serialize`/`deserialize`), rebuilt only when lists
+     change, loaded on a background thread during Servo's start-up.
+   - Serialised engine + background load: implemented (`Shields::load_cached`,
+     `PagePrivacy::start_loading`).
+   - Network-layer filter hook (rule 2): investigated, design written in rule 2; next:
+     implement it as a `[patch]` on a Servo fork + upstream PR, with one shared engine. adblock's default `single-thread` feature makes
+     the engine `!Send`/`!Sync`: drop it for both parts.
+   - Source page: `webview.url()` can lag behind the document making the request (seen
+     on nu.nl's consent redirect); the network hook should use the request's own origin.
+2. Tabs: several webviews, Slint tab bar, Ctrl+T/W/Tab; `window.open` as a tab.
+3. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
    - cosmetic filters: `adblock::Engine` cosmetic resources per URL -> inject CSS;
    - scriptlets (`##+js`): load uBO's scriptlet resources into the engine, inject the
-     resulting script before page scripts;
-   - `$redirect=`: answer the request with the neutral resource via `load_web_resource`.
+     resulting script before page scripts.
    First find out whether Servo 0.7 can inject user stylesheets/scripts per page (look
-   for user content / user scripts in the `servo` crate); if not, design a small
-   upstreamable hook, like rule 2.
+   for user content / user scripts in the `servo` crate: `user_content_manager.rs`
+   exists in servo 0.7); if not, design a small upstreamable hook, like rule 2.
    LICENSE: uBO scriptlets and uAssets are GPLv3. Downloading lists at runtime is fine;
-   do NOT bundle uBO scriptlet code into the binary without the user deciding first
-   (compatible while builds use Slint under GPL-3.0; see LICENSING.md).
-6. Serialised filter engine loaded in the background; the browser downloads and updates
-   the lists itself, including ones that may not be bundled (Peter Lowe's).
-7. UI language follows the system locale: Slint `@tr()` strings, translations bundled
+   do NOT bundle uBO scriptlet or resource code into the binary without the user
+   deciding first (compatible while builds use Slint under GPL-3.0; see LICENSING.md).
+4. The browser downloads and updates the lists itself, including ones that may not be
+   bundled (Peter Lowe's).
+5. UI language follows the system locale: Slint `@tr()` strings, translations bundled
    into the binary, locale chosen at start-up. Keep UI strings in `.slint` (English
    source strings), never hard-coded in Rust.
-8. Back to a Slint release once servo/mozjs#831 is resolved.
+6. Branding (parked by the user until after testing/optimising), then Flatpak/`.deb`.
+7. Back to a Slint release once servo/mozjs#831 is resolved.
+
+UI icons: SVG files in `ui/icons/` via `@image-url` + `colorize`; never font glyphs
+like ↻/✕ (missing from Windows' default font, shown as a box).
 
 ## Known limits (do not oversell these to the user)
 

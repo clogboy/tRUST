@@ -183,19 +183,33 @@ shipped with each build, and the licences of the filter lists: [LICENSING.md](LI
 
 In order:
 
-1. ~~Get the base building in Codespaces; commit `Cargo.lock`.~~ Done.
-2. Verify the zero-copy path on a real Windows machine (CI build).
-3. **Linux packages that install by the rules.** First: a pacman package for Arch /
-   CachyOS (`packaging/arch`, built by CI), to be tested on CachyOS. Then, if wanted, a
-   Flatpak (sandboxed, with permissions delegated to the system through
-   xdg-desktop-portal) and/or a `.deb`.
-4. Investigate a filter hook in Servo's network layer (rule 2); then move blocking there.
-5. **uBO-level blocking** (below): cosmetic filters, scriptlets, redirects.
-6. Serialised filter engine loaded in the background; filter lists downloaded and
-   updated by the browser itself, including lists that may not be bundled (Peter Lowe's).
-7. **Interface language follows the system language** (Slint's `@tr()` translations,
+Done:
+
+- Base builds in Codespaces and CI; `Cargo.lock` committed.
+- Zero-copy path verified on a real Windows machine (toolbar shows a green **GPU**).
+- Pacman package for Arch / CachyOS (`packaging/arch`, built by CI).
+- Redirect stand-ins for blocked tag managers and analytics (see below).
+
+Next, in order:
+
+1. **High priority: the filter engine off the UI thread.** Both parts of the
+   architecture rules:
+   - done: the engine is serialised on disk, rebuilt only when the lists change, and
+     loaded on a background thread in parallel with Servo's start-up (from cache in
+     ~35 ms in a debug build, against ~190 ms to parse);
+   - next: blocking on Servo's network threads instead of a hop to the UI thread per
+     request. Servo 0.7 has no hook for this (every fetch asks the embedder); the
+     design for a small upstreamable request filter is in `CLAUDE.md`, rule 2.
+2. **Tabs**: several webviews in one window, a Slint tab bar, Ctrl+T / Ctrl+W /
+   Ctrl+Tab; pop-ups (`window.open`) may then open as tabs instead of being refused.
+3. **uBO-level blocking** (below): cosmetic filters, scriptlets.
+4. Filter lists downloaded and updated by the browser itself, including lists that may
+   not be bundled (Peter Lowe's).
+5. **Interface language follows the system language** (Slint's `@tr()` translations,
    bundled into the binary, chosen from the OS locale at start-up).
-8. Back to a Slint release once servo/mozjs#831 is resolved.
+6. Name and branding, then more Linux packages (Flatpak with xdg-desktop-portal, `.deb`),
+   after testing and optimising.
+7. Back to a Slint release once servo/mozjs#831 is resolved.
 
 All documentation is in English.
 
@@ -203,13 +217,24 @@ All documentation is in English.
 
 The uBlock Origin extension itself cannot run in Servo (Servo does not support
 WebExtensions). We do use uBO's filter lists and an engine that reads uBO's syntax
-(`adblock-rust`, as Brave does). Network filters already work; this is missing:
+(`adblock-rust`, as Brave does). Network filters and redirects work; this is missing:
 
 | Feature | What the engine provides | What we build |
 |---|---|---|
 | Cosmetic filters (`##`, including procedural ones like `:has()`) | CSS selectors per page | Inject CSS into the page via Servo |
 | Scriptlets (`##+js(...)`, e.g. against anti-adblock) | The script per page | Load uBO's scriptlet file; inject the script before page scripts via Servo |
-| Redirects (`$redirect=`) | Which neutral replacement | Serve that replacement as the response (possible via `load_web_resource`) |
+| ~~Redirects (`$redirect=`)~~ | Which neutral replacement | Done: served as the response via `load_web_resource` |
+
+**Redirects.** A blocked request can be answered with a harmless stand-in instead of
+failing, so pages that wait for a tracker script keep working. Our own stand-ins (`crates/trust-privacy/src/resources.rs`, MPL-2.0, under uBO's resource
+names) cover Google Tag Manager, Google Analytics, and the generic `noop` files and
+`1x1.gif`; built-in `redirect-rule`s apply the GTM and Analytics stand-ins whenever a
+list blocks them. Nothing reaches Google either way.
+
+Known issue: on a first visit, nu.nl's consent page (DPG Media) stays blurred without
+showing its dialog; a reload goes through, with blocking on. This is not caused by
+blocking (it happens with only the GTM stand-in served) but by how Servo runs that page;
+still to investigate.
 
 First find out: does Servo 0.7 offer a way to inject CSS and scripts per page (user
 stylesheets/scripts)? If not, that becomes a contribution to Servo, like the network hook.
@@ -222,4 +247,4 @@ Later:
 
 - Strict blocking of whole sites (badware) with a warning page.
 - Limit third-party cookies and referrers, reduce fingerprinting via Servo prefs.
-- Tabs (several webviews, a Slint tab bar), cursor shapes, IME, clipboard, context menu.
+- Cursor shapes, IME, clipboard, context menu.

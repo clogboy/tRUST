@@ -8,8 +8,11 @@ description = "Content blocking with uBlock Origin / EasyList filter lists, and 
 
 [dependencies]
 # Brave's filter engine: parses uBO/ABP syntax (EasyList, EasyPrivacy, uAssets).
-# Default features include `single-thread` (engine is not Sync). Dropping it is
-# the route to rule 2 in CLAUDE.md (one shared engine on Servo's net threads).
-adblock = "0.13"
+# Default features minus `single-thread`: without it the engine is Send + Sync,
+# so it can be loaded on a background thread and later be shared with Servo's
+# network threads (CLAUDE.md rule 2).
+adblock = { version = "0.13", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+# Redirect resources are base64 in adblock's API; same version adblock uses.
+base64 = "0.23"
 url.workspace = true
 log.workspace = true

@@ -17,6 +17,12 @@
 #
 # makepkg rewrites pkgver below from git (VCS package); that change need not be
 # committed.
+#
+# namcap: "File referenced in $startdir" is expected (this PKGBUILD builds from
+# the checkout it lives in), as are "may not be needed" for the graphics and
+# windowing libraries, which are loaded at run time (dlopen).
+
+# Maintainer: tRUST contributors <https://github.com/clogboy/tRUST>
 
 pkgname=trust-browser-git
 pkgver=0.1.0
@@ -29,7 +35,7 @@ license=('MPL-2.0' 'MIT' 'GPL-3.0-only')
 provides=('trust-browser')
 conflicts=('trust-browser')
 depends=(
-  gcc-libs glibc
+  glibc libgcc libstdc++ zlib hicolor-icon-theme
   fontconfig freetype2 ttf-font
   libglvnd vulkan-icd-loader
   wayland libxkbcommon libx11 libxcb libxcursor libxi libxrandr

@@ -7,7 +7,6 @@ use std::rc::Rc;
 
 use anyhow::{Result, anyhow};
 use slint::{ComponentHandle, SharedString};
-use trust_privacy::Shields;
 use url::Url;
 
 use crate::privacy::PagePrivacy;
@@ -22,7 +21,13 @@ pub fn run(config: Config) -> Result<()> {
     let settings = Settings::load();
     let mode = config.render_mode.unwrap_or(settings.render_mode);
     log::info!("render mode: {}", mode.as_str());
+    // Sets environment variables: must run before any other thread starts.
     let cpu_adapter = select_wgpu_renderer(mode)?;
+
+    // THREAD: the engine loads on a background thread ("filter-engine", cached
+    // and serialised), in parallel with the window and Servo's start-up.
+    let privacy = Rc::new(PagePrivacy::start_loading(config.filters_dir.clone()));
+
     // Wayland app_id / X11 WM_CLASS: must match the installed desktop entry
     // (trust-browser.desktop) so the desktop shows the right name and icon.
     slint::set_xdg_app_id(APP_ID).map_err(|e| anyhow!("cannot set app id: {e}"))?;
@@ -30,10 +35,6 @@ pub fn run(config: Config) -> Result<()> {
     let ui = BrowserWindow::new()?;
     ui.set_software_mode(mode == RenderMode::Software);
     ui.set_cpu_adapter(cpu_adapter);
-
-    // THREAD: UI thread, at start-up. TEMPORARY: parses the text lists every
-    // start; see CLAUDE.md "Start-up of the filter engine".
-    let privacy = Rc::new(PagePrivacy::new(Shields::from_dir(&config.filters_dir)));
 
     let weak = ui.as_weak();
     let shields = privacy.clone();

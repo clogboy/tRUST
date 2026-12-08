@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 //
-// tRUST: modified. Added content blocking (load_web_resource), toolbar state
+// tRUST: modified. Added content blocking and redirect stand-ins (load_web_resource), toolbar state
 // (title, load status, history, security, blocked count) and popup refusal.
 // Frame handling is unchanged from Slint's example.
 
@@ -13,6 +13,7 @@ use servo::{
     CreateNewWebViewRequest, LoadStatus, WebResourceLoad, WebResourceResponse, WebView,
     WebViewDelegate,
 };
+use trust_privacy::Verdict;
 
 /// Servo delegate for handling browser engine callbacks.
 ///
@@ -103,10 +104,25 @@ impl WebViewDelegate for AppDelegate {
         }
         let url = load.request().url.clone();
         let method = load.request().method.to_string();
-        if self.privacy.should_block(&url, webview.url().as_ref(), &method) {
-            log::debug!("blocked {url}");
-            load.intercept(WebResourceResponse::new(url)).cancel();
-            self.update_toolbar(&webview);
+        match self.privacy.check(&url, webview.url().as_ref(), &method) {
+            Verdict::Allow => return,
+            Verdict::Block => {
+                log::debug!("blocked {url}");
+                load.intercept(WebResourceResponse::new(url)).cancel();
+            }
+            Verdict::Redirect { mime, body } => {
+                // Answer with the neutral stand-in, so pages that wait for this
+                // resource keep working; nothing reaches the original server.
+                log::debug!("replaced {url} with a {mime} stand-in");
+                let mut headers = http::HeaderMap::new();
+                if let Ok(value) = http::HeaderValue::from_str(&mime) {
+                    headers.insert(http::header::CONTENT_TYPE, value);
+                }
+                let mut response = load.intercept(WebResourceResponse::new(url).headers(headers));
+                response.send_body_data(body);
+                response.finish();
+            }
         }
+        self.update_toolbar(&webview);
     }
 }

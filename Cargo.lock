@@ -9784,6 +9784,7 @@ dependencies = [
  "gl_generator",
  "gleam",
  "glow 0.17.0",
+ "http",
  "image",
  "log",
  "rustls",
@@ -9805,6 +9806,7 @@ name = "trust-privacy"
 version = "0.1.0"
 dependencies = [
  "adblock",
+ "base64 0.23.1",
  "log",
  "url",
 ]

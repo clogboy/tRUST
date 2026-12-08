@@ -23,8 +23,10 @@ global Theme {
     out property <length> toolbar-height: 48px;
 }
 
+// Toolbar icons are SVG files (ui/icons/), compiled into the binary: font glyphs
+// such as ↻ are missing from some system fonts (rendered as a box on Windows).
 component IconButton inherits Rectangle {
-    in property <string> glyph;
+    in property <image> icon;
     in property <string> tooltip;
     in property <bool> enabled: true;
     callback clicked();
@@ -36,13 +38,12 @@ component IconButton inherits Rectangle {
     accessible-role: button;
     accessible-label: tooltip;
 
-    Text {
-        text: glyph;
-        color: Theme.text;
+    Image {
+        source: icon;
+        width: 18px;
+        height: 18px;
+        colorize: Theme.text;
         opacity: enabled ? 1 : 0.35;
-        font-size: 18px;
-        horizontal-alignment: center;
-        vertical-alignment: center;
     }
     touch := TouchArea {
         enabled: root.enabled;
@@ -91,19 +92,19 @@ export component BrowserWindow inherits Window {
             spacing: 4px;
 
             IconButton {
-                glyph: "←";
+                icon: @image-url("icons/back.svg");
                 tooltip: "Back (Alt+Left)";
                 enabled: root.can-go-back;
                 clicked => { webview.back(); }
             }
             IconButton {
-                glyph: "→";
+                icon: @image-url("icons/forward.svg");
                 tooltip: "Forward (Alt+Right)";
                 enabled: root.can-go-forward;
                 clicked => { webview.forward(); }
             }
             IconButton {
-                glyph: root.loading ? "✕" : "↻";
+                icon: root.loading ? @image-url("icons/stop.svg") : @image-url("icons/reload.svg");
                 tooltip: root.loading ? "Stop" : "Reload (F5)";
                 clicked => { if root.loading { root.stop(); } else { webview.reload(); } }
             }
@@ -152,10 +153,14 @@ export component BrowserWindow inherits Window {
                 HorizontalLayout {
                     alignment: center;
                     spacing: 6px;
-                    Text {
-                        text: "🛡";
-                        vertical-alignment: center;
-                        color: root.shields-enabled ? Theme.accent : Theme.muted;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("icons/shield.svg");
+                            width: 16px;
+                            height: 16px;
+                            colorize: root.shields-enabled ? Theme.accent : Theme.muted;
+                        }
                     }
                     Text {
                         text: root.shields-enabled ? "\{root.blocked}" : "off";

@@ -23,6 +23,8 @@ env_logger.workspace = true
 anyhow.workspace = true
 # Settings file location (%APPDATA% / ~/.config).
 dirs = "6"
+# Headers for responses we serve ourselves (redirect resources); Servo's version.
+http = "1.4"
 
 servo = "0.7.0"
 # Pinned to the last Slint revision before parley 0.12, which needs ICU4X 2.3
