@@ -27,7 +27,7 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Allow long paths (Servo's test suite exceeds Windows' 260-char limit)
         if: runner.os == 'Windows'
         run: git config --global core.longpaths true
@@ -36,7 +36,7 @@ jobs:
         with:
           key: check
       - run: cargo test -p trust-privacy
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Check Slint UI
@@ -61,7 +61,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Allow long paths (Servo's test suite exceeds Windows' 260-char limit)
         if: runner.os == 'Windows'
         run: git config --global core.longpaths true
@@ -118,10 +118,20 @@ jobs:
           if [ "$RUNNER_OS" = "Windows" ]; then
             # ANGLE: Servo's no-wgl feature has mozangle build libEGL.dll and
             # libGLESv2.dll into its OUT_DIR; surfman loads them at run time from
-            # beside the exe. Take the newest build (the cache may hold old ones).
+            # beside the exe. OUT_DIR is build/mozangle-<hash>/out (classic cargo
+            # layout) or build/mozangle/<hash>/out (newer layout): match both and
+            # take the newest.
+            build="$(cygpath -u "$target")/dist/build"
             for dll in libEGL.dll libGLESv2.dll; do
-              src=$(ls -t "$target"/dist/build/mozangle-*/out/$dll 2>/dev/null | head -1)
-              [ -n "$src" ] || { echo "::error::$dll not found in mozangle's build output"; exit 1; }
+              src=$(find "$build" -path '*mozangle*/out/*' -name "$dll" -printf '%T@ %p\n' 2>/dev/null \
+                | sort -rn | head -1 | cut -d' ' -f2- || true)
+              if [ -z "$src" ]; then
+                echo "::error::$dll not found in mozangle's build output"
+                ls -d "$build"/mozangle* "$build"/mozangle/* 2>/dev/null || true
+                find "$(cygpath -u "$target")" -name '*.dll' 2>/dev/null | head -20 || true
+                exit 1
+              fi
+              echo "using $src"
               cp "$src" dist/trust/
             done
           fi
@@ -136,7 +146,7 @@ jobs:
             "${{ github.server_url }}" "${{ github.repository }}" "${{ github.sha }}" > dist/trust/SOURCE.txt
           ls -la dist/trust
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: trust-${{ matrix.name }}
           path: dist/trust
@@ -151,10 +161,10 @@ jobs:
     steps:
       - name: Tools
         run: pacman -Syu --noconfirm --needed git namcap
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # pkgver counts commits
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: trust-linux-x86_64
           path: prebuilt
@@ -169,7 +179,7 @@ jobs:
       - name: namcap (Arch packaging checks)
         working-directory: packaging/arch
         run: namcap PKGBUILD ./*.pkg.tar.zst || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: trust-arch-x86_64
           path: packaging/arch/*.pkg.tar.zst
