@@ -122,9 +122,17 @@ desktop file. Filter lookup order: `main.rs` `find_filters_dir`.
    - cosmetic filters: `adblock::Engine` cosmetic resources per URL -> inject CSS;
    - scriptlets (`##+js`): load uBO's scriptlet resources into the engine, inject the
      resulting script before page scripts.
-   First find out whether Servo 0.7 can inject user stylesheets/scripts per page (look
-   for user content / user scripts in the `servo` crate: `user_content_manager.rs`
-   exists in servo 0.7); if not, design a small upstreamable hook, like rule 2.
+   **Findings (servo 0.7.0):** `servo::UserContentManager::new(&servo)` with
+   `add_script(Rc<UserScript>)` / `add_stylesheet(Rc<UserStyleSheet>)` (+ `remove_*`),
+   attached with `WebViewBuilder::user_content_manager(..)`. Changes go via the
+   constellation to the script threads; stylesheets are parsed as `Origin::User`
+   (`!important` beats page styles); scripts are handed to each new `Window`. They apply
+   to every page of the webview: no URL matching.
+   Plan: (a) generic cosmetic CSS as one user stylesheet, added once; (b) per-site CSS
+   and scriptlets: on a main-frame request (`is_for_main_frame` in `load_web_resource`),
+   swap in that hostname's stylesheet/script before the document exists. Check the race
+   (manager message vs. the new document) in a test; if it loses, the small upstream hook
+   is URL patterns on `UserScript`/`UserStyleSheet` (like WebKit's user content).
    LICENSE: uBO scriptlets and uAssets are GPLv3. Downloading lists at runtime is fine;
    do NOT bundle uBO scriptlet or resource code into the binary without the user
    deciding first (compatible while builds use Slint under GPL-3.0; see LICENSING.md).

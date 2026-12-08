@@ -236,8 +236,9 @@ showing its dialog; a reload goes through, with blocking on. This is not caused 
 blocking (it happens with only the GTM stand-in served) but by how Servo runs that page;
 still to investigate.
 
-First find out: does Servo 0.7 offer a way to inject CSS and scripts per page (user
-stylesheets/scripts)? If not, that becomes a contribution to Servo, like the network hook.
+Servo 0.7 can inject them: a `UserContentManager` per webview adds user stylesheets
+(user origin) and user scripts. They apply to every page of the webview, so per-site
+rules are swapped in when a main-frame navigation starts (details in `CLAUDE.md`).
 
 **Licence:** uBO's scriptlets and lists (uAssets) are GPL-3.0. Downloading lists at
 runtime is fine. Bundling uBO's scriptlet code is compatible while builds are GPL-3.0
