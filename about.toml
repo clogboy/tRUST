@@ -1,0 +1,34 @@
+# cargo-about: generates THIRD-PARTY-LICENSES.html for every build CI packages
+# (`cargo about generate about.hbs`). Covers the Rust crates compiled into the
+# binary; see LICENSING.md for the rest.
+#
+# Order matters: for a crate offered under several licences ("A OR B"), the first
+# accepted one in this list is the one we use. Slint (GPL-3.0-only OR its own
+# licences) therefore resolves to GPL-3.0-only, as LICENSING.md states.
+accepted = [
+    "MPL-2.0",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+    "GPL-3.0-only",
+]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+# Only what ends up in the binary.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+# Our own crates (publish = false) are covered by LICENSE.
+private = { ignore = true }
+# Built-in fixes for crates whose licence metadata is incomplete.
+workarounds = ["ring", "rustls"]

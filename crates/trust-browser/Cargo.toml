@@ -4,6 +4,7 @@ version.workspace = true
 # The webview module comes from Slint's example, which is edition 2024.
 edition = "2024"
 license.workspace = true
+publish = false
 description = "The tRUST browser: Servo engine, Slint UI, uBO-style blocking."
 build = "build.rs"
 

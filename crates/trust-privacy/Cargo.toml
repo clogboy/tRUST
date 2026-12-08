@@ -3,6 +3,7 @@ name = "trust-privacy"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 description = "Content blocking with uBlock Origin / EasyList filter lists, and URL cleaning. No Servo dependency: builds and tests in seconds."
 
 [dependencies]

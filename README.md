@@ -1,201 +1,225 @@
 # tRUST
 
-Een browser op de [Servo](https://servo.org)-engine met een [Slint](https://slint.dev)-UI,
-met performance en privacy voorop: multicore, GPU-rendering, geen CPU-kopieën tussen
-lagen, adblocking met uBlock Origin-lijsten. Eén codebase voor Linux en Windows.
+A browser on the [Servo](https://servo.org) engine with a [Slint](https://slint.dev) UI,
+built for performance and privacy: multicore, GPU rendering, no CPU copies between
+layers, ad blocking with uBlock Origin's filter lists. One codebase for Linux and Windows.
 
-## Opzet
+## Layout
 
 ```
-┌──────────── Slint-venster (ui/browser.slint) ────────────┐
-│  ← → ↻  [ adresbalk ...................... ]  🛡 12       │  Slint-componenten
+┌──────────── Slint window (ui/browser.slint) ──────────────┐
+│  ← → ↻  [ address bar ..................... ]  🛡 12  GPU  │  Slint components
 ├───────────────────────────────────────────────────────────┤
 │                                                           │
-│  Webview { }   ← GPU-texture van Servo, geen CPU-kopie     │  ui/webview.slint
-│  muis / toetsen / scroll  → Servo                         │
+│  Webview { }   ← Servo's GPU texture, no CPU copy          │  ui/webview.slint
+│  mouse / keys / scroll  → Servo                           │
 │                                                           │
 └───────────────────────────────────────────────────────────┘
-   elke request van de pagina → trust-privacy (uBO/EasyList) → ok / geblokkeerd
+   every request a page makes → trust-privacy (uBO/EasyList) → allowed / blocked
 ```
 
-Slint is eigenaar van het venster. Servo rendert in een GPU-texture die Slint direct
-toont (zie Rendering). UI en Rust praten direct met elkaar: de `.slint`-files declareren
-properties (`loading`, `blocked`, …) en callbacks, en Rust vult en implementeert die. Er
-is geen IPC-laag tussen UI en engine, en een webpagina kan de UI dus ook niet aanspreken.
+Slint owns the window. Servo renders into a GPU texture that Slint shows directly (see
+Rendering). UI and Rust talk directly: the `.slint` files declare properties (`loading`,
+`blocked`, …) and callbacks, which Rust fills in and implements. There is no IPC layer
+between UI and engine, so a web page cannot reach the UI either.
 
-De koppeling Servo ↔ Slint (`crates/trust-browser/src/webview/` en `ui/webview.slint`)
-komt uit Slint's [Servo-voorbeeld](https://github.com/slint-ui/slint/tree/master/examples/servo)
-(MIT). Bestanden die we aanpasten beginnen met "tRUST: modified". Servo zelf komt van
-crates.io (`servo` 0.7); Slint is vastgepind op dezelfde commit als dat voorbeeld, omdat
-de nieuwste Slint en Servo nu niet samen te bouwen zijn (servo/mozjs#831).
+The Servo ↔ Slint bridge (`crates/trust-browser/src/webview/` and `ui/webview.slint`)
+comes from Slint's [Servo example](https://github.com/slint-ui/slint/tree/master/examples/servo)
+(MIT). Files we changed start with "tRUST: modified". Servo itself comes from crates.io
+(`servo` 0.7); Slint is pinned to the same commit as that example, because the newest
+Slint and Servo cannot currently be built together (servo/mozjs#831).
 
-| Map | Wat | Waar je eraan werkt |
+| Path | What | Where you work on it |
 |---|---|---|
-| `ui/browser.slint` | Het venster: toolbar, adresbalk, schild | Lokaal (deze PC) |
-| `ui/webview.slint` | Het pagina-vlak (uit Slint's voorbeeld, + sneltoets-hook) | Lokaal |
-| `crates/trust-browser` | Opstarten, privacy-koppeling; `src/webview/`: Servo in Slint, zero-copy per platform | Codespaces |
-| `crates/trust-privacy` | Adblocking (uBO-syntax via `adblock`), URL-opschoning, adresbalk-logica | Codespaces |
-| `filters/lists.txt` | Welke filterlijsten (EasyList, EasyPrivacy, uBO) | Beide |
-| `tools/ui-check` | Compileert de `.slint`-files met de echte Slint-compiler via Node | Beide, en CI |
-| `.devcontainer/` | Codespaces-omgeving met alle Servo-afhankelijkheden | — |
-| `.github/workflows/build.yml` | Bouwt Linux- en Windows-versies | — |
+| `ui/browser.slint` | The window: toolbar, address bar, shield, render toggle | Locally (any PC) |
+| `ui/webview.slint` | The page area (from Slint's example, plus a shortcut hook) | Locally |
+| `crates/trust-browser` | Start-up, settings, privacy wiring; `src/webview/`: Servo in Slint, zero-copy per platform | Codespaces |
+| `crates/trust-privacy` | Ad blocking (uBO syntax via `adblock`), URL cleaning, address-bar logic | Codespaces |
+| `filters/lists.txt` | Which filter lists (EasyList, EasyPrivacy, uBO), with their licences | Both |
+| `tools/ui-check` | Compiles the `.slint` files with the real Slint compiler via Node | Both, and CI |
+| `.devcontainer/` | Codespaces environment with all of Servo's build dependencies | — |
+| `.github/workflows/build.yml` | Builds the Linux and Windows versions | — |
 
-## Architectuurprincipes
+## Architecture principles
 
-**Servo als basis, en de rest eromheen.** Servo bestaat zelf uit open-source componenten
-die multicore en GPU al regelen:
+**Servo as the base, the rest around it.** Servo is itself made of open-source
+components that already handle multicore and GPU:
 
-| Laag | Component | Multicore / GPU |
+| Layer | Component | Multicore / GPU |
 |---|---|---|
-| HTML-parser | html5ever | — |
-| CSS-styling | Stylo (ook in Firefox) | Parallel over alle cores |
-| Layout | Servo layout | Deels parallel |
-| Rendering | WebRender | GPU; scènes in aparte threads |
-| Netwerk/TLS | hyper, rustls | Async, geen OpenSSL |
-| JavaScript | SpiderMonkey (via mozjs) | Eigen JIT- en GC-threads |
-| Procesmodel | Constellation, een script-thread per site | Sites draaien parallel |
+| HTML parser | html5ever | — |
+| CSS styling | Stylo (also in Firefox) | Parallel across all cores |
+| Layout | Servo layout | Partly parallel |
+| Rendering | WebRender | GPU; scenes built on separate threads |
+| Network/TLS | hyper, rustls | Async, no OpenSSL |
+| JavaScript | SpiderMonkey (via mozjs) | Own JIT and GC threads |
+| Process model | Constellation, one script thread per site | Sites run in parallel |
 
-Wij voegen toe: de Slint-schil, de privacylaag (adblock-rust van Brave) en later opslag.
-Servo embedden we als geheel via de embedding-API; onderdelen ván Servo vervangen
-(een andere JS- of layout-engine) is niet realistisch.
+We add the Slint shell, the privacy layer (Brave's adblock-rust) and later storage.
+Servo is embedded whole through its embedding API; replacing parts *of* Servo (another
+JS or layout engine) is not realistic.
 
-**Drie vaste regels:**
+**Three fixed rules:**
 
-1. **De UI-thread doet alleen UI.** Geen werk per netwerkverzoek, geen zware taken bij
-   het opstarten. Wat op de UI-thread terechtkomt, remt zowel de UI als het laden van
-   pagina's.
-2. **Blokkeren gebeurt in Servo's netwerklaag, op de netwerk-threads.** Doel: een
-   thread-safe filter dat Servo direct aanroept, met één gedeelde filterengine. De huidige
-   aanpak (via de webview-delegate, dus via de UI-thread) is tijdelijk. Servo heeft voor
-   zover bekend nog geen publieke hook hiervoor: dat wordt een kleine bijdrage aan Servo
-   zelf, of tijdelijk een eigen patch. **Dit is het eerste onderzoekspunt** zodra de basis bouwt.
-3. **Geen CPU-kopieën tussen lagen.** Data die op de GPU staat blijft op de GPU (zie
-   Rendering). Eén goedkope kopie óp de GPU is toegestaan; via het RAM nooit, behalve in
-   het vangnet voor machines zonder GPU.
+1. **The UI thread does UI only.** No per-request work, no heavy start-up tasks. Whatever
+   lands on the UI thread slows down both the UI and page loading.
+2. **Blocking happens in Servo's network layer, on the network threads.** Goal: a
+   thread-safe filter that Servo calls directly, with one shared filter engine. The
+   current approach (through the webview delegate, so via the UI thread) is temporary.
+   As far as known Servo has no public hook for this yet: that becomes a small
+   contribution to Servo, or a patch of our own in the meantime. **This is the first
+   investigation** now that the base builds.
+3. **No CPU copies between layers.** Data on the GPU stays on the GPU (see Rendering).
+   One cheap copy *on* the GPU is allowed; through RAM never, except in the fallback for
+   machines without a GPU.
 
-**Opstarten:** de filterengine wordt niet bij elke start uit de tekstlijsten opgebouwd
-(honderden ms), maar geserialiseerd op schijf bewaard en in een achtergrondthread
-geladen, parallel aan het starten van Servo. Verzoeken gaan nooit ongefilterd door: is de
-engine nog niet klaar, dan wacht het verzoek kort.
+**Start-up:** the filter engine is not rebuilt from the text lists on every start
+(hundreds of ms) but kept serialised on disk and loaded on a background thread, in
+parallel with Servo's start-up. Requests never pass unfiltered: if the engine is not
+ready yet, the request waits briefly.
 
-## Werkwijze
+## Workflow
 
-**UI (lokaal, zonder Rust)**
-1. Installeer in VS Code de extensie **Slint** (staat in de aanbevolen extensies). Die
-   geeft foutmeldingen, autocompletion en een live preview van `ui/browser.slint`.
-   Het pagina-vlak toont in de preview een placeholder, omdat daar geen Servo meedraait.
-2. Controle zoals CI die doet: `cd tools/ui-check`, `npm install`, `npm run check`.
-3. Commit en push.
+**UI (locally, no Rust needed)**
+1. Install the **Slint** extension in VS Code (it is in the recommended extensions). It
+   gives errors, completion and a live preview of `ui/browser.slint`. The page area shows
+   a placeholder in the preview, as Servo does not run there.
+2. Check as CI does: `cd tools/ui-check`, `npm install`, `npm run check`.
+3. Commit and push.
 
 **Engine (Codespaces)**
-1. Open een Codespace (Code → Codespaces) op de machine met 4 cores: de grootste die
-   dit account zonder Codespaces-betaling krijgt. Met betaling ingesteld zijn 8 of 16
-   cores beschikbaar en veel sneller.
-2. `cargo build -p trust-browser`. De eerste Servo-build duurt op 4 cores lang
-   (schatting 1,5–2,5 uur); daarna gaan builds incrementeel. De schijf (32 GB) is krap.
-3. **Commit daarna `Cargo.lock`**: die legt vast welke Servo-versie iedereen gebruikt.
-   De CI-build (`--locked`) faalt tot dat bestand er is.
-4. Draaien met beeld: open poort 6080 (wachtwoord `vscode`) en start
-   `DISPLAY=:1 cargo run -p trust-browser`. Codespaces heeft geen GPU, dus het rendert
-   in software: traag, maar je kunt het testen.
+1. Open a codespace (Code → Codespaces) on the 4-core machine: the largest this account
+   gets without Codespaces billing. With billing set up, 8 or 16 cores are available and
+   much faster.
+2. `cargo build -p trust-browser`. The first Servo build takes long on 4 cores (from
+   tens of minutes to a few hours); after that, builds are incremental. The disk (32 GB) is tight; the codespace builds in `/tmp`.
+3. Commit `Cargo.lock` after dependency changes: it pins the Servo version everyone
+   uses. The CI build (`--locked`) fails without it.
+4. Run with a display: open port 6080 (password `vscode`) and start
+   `DISPLAY=:1 cargo run -p trust-browser`. Codespaces has no GPU, so it renders in
+   software: slow, but testable.
+5. `cargo fmt --all` before committing.
 
-**Uitproberen op Windows (deze PC)**
-Elke push naar `master` bouwt via GitHub Actions een Windows- en Linux-versie. Download
-`trust-windows-x86_64` onder Actions → laatste run → Artifacts, pak uit en start
-`trust.exe`. De UI zit in de exe gecompileerd. Een UI-wijziging zie je in de echte
-browser dus pas na een nieuwe build; voor snel itereren is de live preview er.
+**Trying it on Windows**
+Every push to `master` builds a Windows and a Linux version with GitHub Actions.
+Download `trust-windows-x86_64` under Actions → latest run → Artifacts, unpack it and
+start `trust.exe`. The UI is compiled into the exe, so a UI change shows in the real
+browser only after a new build; the live preview is there for quick iteration.
 
-## Rendering: geen CPU-kopie tussen Servo en Slint
+**Installing on Arch Linux / CachyOS (pacman)**
+CI also builds a pacman package from the Linux build: download `trust-arch-x86_64`
+from the run's Artifacts, unpack it and install with
+`sudo pacman -U trust-browser-git-*.pkg.tar.zst`. Start it from the application menu
+or as `trust-browser` (plain `trust` is p11-kit's command on Arch). Remove it with
+`sudo pacman -R trust-browser-git`. To build the package yourself from a checkout:
+`cd packaging/arch && makepkg -si` (compiles Servo: an hour or more).
 
-Besluit: frames gaan van Servo naar Slint **zonder via het RAM te gaan**. Servo's
-GL-texture wordt gedeeld met Slint's wgpu-renderer, op de GPU. Omdat Servo OpenGL
-gebruikt en Slint Vulkan/D3D12, blijft er één kopie óp de GPU over (een blit die ook het
-beeld spiegelt); die kost vrijwel niets. Helemaal nul kopieën kan pas als beide dezelfde
-GPU-API gebruiken; dat is iets voor de lange termijn.
+The package follows Arch's layout: `/usr/bin/trust-browser`,
+`/usr/share/trust-browser/filters`, a desktop entry and icon, and licences in
+`/usr/share/licenses/trust-browser-git`. It has no install scripts and nothing runs as
+root. Per-user data follows XDG: settings in `~/.config/tRUST`, filter lists you add in
+`~/.local/share/trust-browser/filters` (these take precedence over the system copy).
 
-| Platform | Pad (zoals in Slint's [Servo-voorbeeld](https://github.com/slint-ui/slint/tree/master/examples/servo)) |
+## Rendering: no CPU copy between Servo and Slint
+
+Decision: frames go from Servo to Slint **without passing through RAM**. Servo's GL
+texture is shared with Slint's wgpu renderer, on the GPU. Because Servo uses OpenGL and
+Slint uses Vulkan/D3D12, one copy *on* the GPU remains (a blit that also flips the
+image); it costs next to nothing. Truly zero copies needs both to use the same GPU API;
+that is long-term.
+
+| Platform | Path (as in Slint's [Servo example](https://github.com/slint-ui/slint/tree/master/examples/servo)) |
 |---|---|
-| Linux | Vulkan-image met `VK_KHR_external_memory_fd`, in GL geïmporteerd via `GL_EXT_memory_object_fd` |
-| Windows | Gedeelde D3D11-texture (ANGLE/Surfman), geopend in D3D12 |
+| Linux | Vulkan image with `VK_KHR_external_memory_fd`, imported into GL via `GL_EXT_memory_object_fd` |
+| Windows | Shared D3D11 texture (ANGLE/Surfman), opened in D3D12 |
 
-Uitleg: [Servo with Slint update](https://slint.dev/blog/servo-with-slint-update).
+Background: [Servo with Slint update](https://slint.dev/blog/servo-with-slint-update).
 
-- **In de code:** het zero-copy-pad uit Slint's voorbeeld
+- **In the code:** the zero-copy path from Slint's example
   (`src/webview/rendering_context/`: `vulkan.rs`, `directx.rs`).
-- **Vangnet:** lukt het GPU-pad niet (geen bruikbare GPU, zoals in Codespaces), dan valt
-  de webview vanzelf terug op teruglezen via de CPU en meldt dat in de log
-  (`[GPU] ... falling back to software`). Afdwingen voor testen: `SLINT_SERVO_FORCE_SOFTWARE=1`.
-- **Hardware/software-schakelaar:** de knop rechts in de werkbalk toont wat er écht draait:
-  **GPU** groen (hardware-GPU, zero-copy), **GPU** oranje (GPU, maar frames via de CPU
-  teruggelezen) of **CPU** (software-adapter: WARP op Windows, lavapipe op Linux). Klik
-  erop voor details en om te wisselen; de browser slaat de keuze op en herstart op
-  dezelfde pagina. Eenmalig via de opdrachtregel: `trust --render software` (of
-  `hardware`). Instellingen staan in `%APPDATA%\tRUST\settings.txt` (Linux:
-  `~/.config/tRUST/settings.txt`).
-- **Testen:** Codespaces heeft geen GPU; het zero-copy-pad test je met de Windows-build
-  uit CI op een echte machine.
+- **Fallback:** if the GPU path fails (no usable GPU, as in Codespaces), the webview falls
+  back to reading frames back through the CPU and says so in the log
+  (`[GPU] ... falling back to software`). Force it for testing:
+  `SLINT_SERVO_FORCE_SOFTWARE=1`.
+- **Hardware/software toggle:** the button at the right of the toolbar shows what is
+  actually running: **GPU** in green (hardware GPU, zero-copy), **GPU** in orange (GPU,
+  but frames read back through the CPU) or **CPU** (software adapter: WARP on Windows,
+  lavapipe on Linux). Click it for details and to switch; the browser saves the choice
+  and restarts on the same page. For one run from the command line:
+  `trust --render software` (or `hardware`). Settings live in
+  `%APPDATA%\tRUST\settings.txt` (Linux: `~/.config/tRUST/settings.txt`).
+- **Testing:** Codespaces has no GPU; test the zero-copy path with the Windows build from
+  CI on a real machine.
 
-## Privacy nu
+## Privacy today
 
-- Netwerkrequests van pagina's gaan langs de filterengine (EasyList, EasyPrivacy, uBO
-  filters/privacy/badware/unbreak/quick-fixes, Peter Lowe). Per site uit te zetten met het
-  schild. Dit loopt nu nog via de UI-thread; zie regel 2 hierboven.
-- Tracking-parameters (`utm_*`, `fbclid`, `gclid`, …) worden verwijderd bij navigatie.
-- Popups (`window.open`) worden geweigerd.
-- Zoeken via DuckDuckGo (HTML-versie); hostnamen worden HTTPS.
+- Network requests from pages pass the filter engine (EasyList, EasyPrivacy, uBO
+  filters/privacy/badware/unbreak/quick-fixes, Peter Lowe when downloaded locally).
+  Switch it off per site with the shield. This still runs via the UI thread; see rule 2.
+- Tracking parameters (`utm_*`, `fbclid`, `gclid`, …) are removed when navigating.
+- Pop-ups (`window.open`) are refused.
+- Search via DuckDuckGo (HTML version); bare host names become HTTPS.
 
-## Grenzen en risico's
+## Limits and risks
 
-- **Niet alles is Rust.** SpiderMonkey is C++, media loopt via GStreamer (C), WebGL op
-  Windows via ANGLE (C++). Het kritieke pad (styling, layout, rendering) is wel Rust.
-- **Webcompatibiliteit.** Servo is nog experimenteel: veel sites werken, niet alle. Dat
-  bepaalt in de praktijk meer dan de architectuur.
-- **Een zeldzame engine is zelf herkenbaar.** Een "Servo"-fingerprint valt op tussen
-  Chrome en Firefox. Blokkeren en URL-opschoning helpen echt, maar maken je niet onzichtbaar.
-- **Beveiliging.** Servo heeft een multiprocess-modus met sandbox, maar die is minder
-  volwassen dan in Chromium of Firefox, zeker op Windows. Aandachtspunt vóór dagelijks gebruik.
+- **Not everything is Rust.** SpiderMonkey is C++, WebGL on Windows goes through ANGLE
+  (C++), and media would use GStreamer (C). The critical path (styling, layout,
+  rendering) is Rust.
+- **Web compatibility.** Servo is still experimental: many sites work, not all. In
+  practice that matters more than the architecture.
+- **A rare engine is itself recognisable.** A "Servo" fingerprint stands out among
+  Chrome and Firefox. Blocking and URL cleaning really help, but do not make you
+  invisible.
+- **Security.** Servo has a multiprocess mode with a sandbox, but it is less mature than
+  Chromium's or Firefox's, especially on Windows. A point to address before daily use.
 
-## Licenties
+## Licensing
 
-Servo: MPL-2.0. De webview-module uit Slint's voorbeeld: MIT (licentietekst in
-`crates/trust-browser/src/webview/LICENSE-MIT`). Slint zelf: kies GPLv3, de royalty-free licentie (gratis voor desktop-apps,
-met naamsvermelding, bijvoorbeeld een "Made with Slint"-vermelding in een Over-venster)
-of een commerciële licentie. Leg die keuze vast voordat je builds verspreidt.
+tRUST's own code is under the [MPL-2.0](LICENSE). Builds include Slint, used under
+GPL-3.0, so a distributed build is GPL-3.0 as a whole. Details, the third-party notices
+shipped with each build, and the licences of the filter lists: [LICENSING.md](LICENSING.md).
 
 ## Roadmap
 
-In volgorde:
+In order:
 
-1. Basis werkend krijgen in Codespaces (`cargo build`, `Cargo.lock` committen).
-2. Zero-copy-pad controleren op een echte Windows-machine (CI-build).
-3. Onderzoek: filter-hook in Servo's netwerklaag (regel 2); daarna blokkeren daarheen
-   verplaatsen.
-4. **uBO-niveau blokkeren** (zie hieronder): cosmetische filters, scriptlets, redirects.
-5. Filterengine geserialiseerd en in de achtergrond laden; lijsten automatisch bijwerken.
-6. Terug naar een Slint-release zodra servo/mozjs#831 is opgelost.
+1. ~~Get the base building in Codespaces; commit `Cargo.lock`.~~ Done.
+2. Verify the zero-copy path on a real Windows machine (CI build).
+3. **Linux packages that install by the rules.** First: a pacman package for Arch /
+   CachyOS (`packaging/arch`, built by CI), to be tested on CachyOS. Then, if wanted, a
+   Flatpak (sandboxed, with permissions delegated to the system through
+   xdg-desktop-portal) and/or a `.deb`.
+4. Investigate a filter hook in Servo's network layer (rule 2); then move blocking there.
+5. **uBO-level blocking** (below): cosmetic filters, scriptlets, redirects.
+6. Serialised filter engine loaded in the background; filter lists downloaded and
+   updated by the browser itself, including lists that may not be bundled (Peter Lowe's).
+7. **Interface language follows the system language** (Slint's `@tr()` translations,
+   bundled into the binary, chosen from the OS locale at start-up).
+8. Back to a Slint release once servo/mozjs#831 is resolved.
 
-### uBO-niveau blokkeren
+All documentation is in English.
 
-De extensie uBlock Origin zelf kan niet in Servo draaien (Servo ondersteunt geen
-WebExtensions). We gebruiken wel uBO's filterlijsten en een engine die uBO's syntax leest
-(`adblock-rust`, zoals Brave). Netwerkfilters werken al; dit ontbreekt nog:
+### uBO-level blocking
 
-| Functie | Wat de engine levert | Wat wij moeten bouwen |
+The uBlock Origin extension itself cannot run in Servo (Servo does not support
+WebExtensions). We do use uBO's filter lists and an engine that reads uBO's syntax
+(`adblock-rust`, as Brave does). Network filters already work; this is missing:
+
+| Feature | What the engine provides | What we build |
 |---|---|---|
-| Cosmetische filters (`##`, ook procedurele als `:has()`) | CSS-selectors per pagina | CSS in de pagina injecteren via Servo |
-| Scriptlets (`##+js(...)`, o.a. tegen anti-adblock) | Het script per pagina | uBO's scriptlet-bestand laden; script vóór paginascripts injecteren via Servo |
-| Redirects (`$redirect=`) | Welke neutrale vervanger | Die vervanger als antwoord leveren (kan via `load_web_resource`) |
+| Cosmetic filters (`##`, including procedural ones like `:has()`) | CSS selectors per page | Inject CSS into the page via Servo |
+| Scriptlets (`##+js(...)`, e.g. against anti-adblock) | The script per page | Load uBO's scriptlet file; inject the script before page scripts via Servo |
+| Redirects (`$redirect=`) | Which neutral replacement | Serve that replacement as the response (possible via `load_web_resource`) |
 
-Eerst uitzoeken: biedt Servo 0.7 een manier om per pagina CSS en scripts te injecteren
-(user stylesheets/scripts)? Zo niet, dan is dat net als de netwerk-hook een bijdrage aan
-Servo zelf.
+First find out: does Servo 0.7 offer a way to inject CSS and scripts per page (user
+stylesheets/scripts)? If not, that becomes a contribution to Servo, like the network hook.
 
-**Licentie:** uBO's scriptlets en lijsten (uAssets) zijn GPLv3. Lijsten bij het starten
-downloaden is geen probleem; uBO's scriptlet-code ín de browser meeleveren heeft gevolgen
-voor de licentie van tRUST. Die keuze maken vóórdat we scriptlets bundelen.
+**Licence:** uBO's scriptlets and lists (uAssets) are GPL-3.0. Downloading lists at
+runtime is fine. Bundling uBO's scriptlet code is compatible while builds are GPL-3.0
+(see [LICENSING.md](LICENSING.md)); decide before bundling.
 
-Daarna:
+Later:
 
-- Strikte blokkade van hele sites (badware) met een waarschuwingspagina.
-- Third-party cookies en referrers beperken, fingerprinting verkleinen via Servo-prefs.
-- Tabbladen (meerdere webviews, Slint-tabbalk), cursor-vormen, IME, klembord, contextmenu.
+- Strict blocking of whole sites (badware) with a warning page.
+- Limit third-party cookies and referrers, reduce fingerprinting via Servo prefs.
+- Tabs (several webviews, a Slint tab bar), cursor shapes, IME, clipboard, context menu.

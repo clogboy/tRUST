@@ -15,11 +15,17 @@ use crate::settings::{RenderMode, Settings};
 use crate::webview::WebView;
 use crate::{BrowserWindow, Config, WebviewLogic};
 
+/// Desktop identity on Linux; also the installed command and data dir name.
+pub const APP_ID: &str = "trust-browser";
+
 pub fn run(config: Config) -> Result<()> {
     let settings = Settings::load();
     let mode = config.render_mode.unwrap_or(settings.render_mode);
     log::info!("render mode: {}", mode.as_str());
     let cpu_adapter = select_wgpu_renderer(mode)?;
+    // Wayland app_id / X11 WM_CLASS: must match the installed desktop entry
+    // (trust-browser.desktop) so the desktop shows the right name and icon.
+    slint::set_xdg_app_id(APP_ID).map_err(|e| anyhow!("cannot set app id: {e}"))?;
 
     let ui = BrowserWindow::new()?;
     ui.set_software_mode(mode == RenderMode::Software);

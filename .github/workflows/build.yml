@@ -104,20 +104,65 @@ jobs:
         shell: bash
         run: bash scripts/fetch-filters.sh
 
+      - name: Third-party licence notices
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about
+
       - name: Package
         shell: bash
         run: |
           target="${CARGO_TARGET_DIR:-target}"
-          mkdir -p "dist/trust/filters"
+          mkdir -p dist/trust
           cp "$target/dist/${{ matrix.exe }}" dist/trust/
           # Runtime DLLs some dependencies place beside the exe (e.g. ANGLE on Windows).
           find "$target/dist" -maxdepth 1 \( -name '*.dll' -o -name '*.so' \) -exec cp {} dist/trust/ \; || true
+          # Only lists whose licence allows redistribution (filters/lists.txt).
+          bash scripts/fetch-filters.sh --bundle dist/trust/filters/cache
+          # Licences: ours, the texts we rely on, and every crate in the binary.
+          cp README.md LICENSE LICENSING.md dist/trust/
+          cp -r LICENSES dist/trust/
+          cargo about generate about.hbs -o dist/trust/THIRD-PARTY-LICENSES.html
+          # GPLv3 (Slint) requires the corresponding source: this exact commit.
+          printf 'Source code of this build:\n%s/%s/tree/%s\n' \
+            "${{ github.server_url }}" "${{ github.repository }}" "${{ github.sha }}" > dist/trust/SOURCE.txt
           ls -la dist/trust
-          cp -r filters/cache dist/trust/filters/cache
-          cp README.md dist/trust/
 
       - uses: actions/upload-artifact@v4
         with:
           name: trust-${{ matrix.name }}
           path: dist/trust
+          retention-days: 14
+
+  # Pacman package (Arch Linux, CachyOS) from the Linux build above: no second
+  # Servo compile. Install with: sudo pacman -U trust-browser-git-*.pkg.tar.zst
+  package-arch:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git namcap
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # pkgver counts commits
+      - uses: actions/download-artifact@v4
+        with:
+          name: trust-linux-x86_64
+          path: prebuilt
+      - name: makepkg
+        run: |
+          git config --system --add safe.directory '*'
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+          cd packaging/arch
+          sudo -u builder env TRUST_PREBUILT="$GITHUB_WORKSPACE/prebuilt" makepkg -d -f --noconfirm
+          pacman -Qlp ./*.pkg.tar.zst
+      - name: namcap (Arch packaging checks)
+        working-directory: packaging/arch
+        run: namcap PKGBUILD ./*.pkg.tar.zst || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: trust-arch-x86_64
+          path: packaging/arch/*.pkg.tar.zst
           retention-days: 14

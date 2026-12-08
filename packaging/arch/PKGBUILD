@@ -1,0 +1,94 @@
+# Arch Linux / CachyOS package for tRUST, built from this repository checkout.
+#
+#   cd packaging/arch && makepkg -si
+#       Build from source and install. Long: compiles Servo (an hour or more).
+#
+#   TRUST_PREBUILT=/path/to/trust-linux-x86_64 makepkg -d
+#       Package an unpacked CI build (the trust-linux-x86_64 artifact) instead of
+#       compiling. CI does this to produce the trust-arch-x86_64 artifact.
+#
+# Install the result with:  sudo pacman -U trust-browser-git-*.pkg.tar.zst
+#
+# Layout (FHS): /usr/bin/trust-browser (plain "trust" is taken by p11-kit),
+# /usr/share/trust-browser/filters, /usr/share/applications, hicolor icon,
+# /usr/share/licenses/trust-browser-git. Per-user data follows XDG
+# (~/.config/tRUST, ~/.local/share/trust-browser). No install scripts: pacman's
+# own hooks refresh the desktop and icon caches. Nothing runs as root.
+#
+# makepkg rewrites pkgver below from git (VCS package); that change need not be
+# committed.
+
+pkgname=trust-browser-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Privacy-first web browser on the Servo engine with a Slint UI"
+arch=('x86_64')
+url="https://github.com/clogboy/tRUST"
+# Source files MPL-2.0 (some MIT); the binary is GPL-3.0 as a whole (Slint), see LICENSING.md.
+license=('MPL-2.0' 'MIT' 'GPL-3.0-only')
+provides=('trust-browser')
+conflicts=('trust-browser')
+depends=(
+  gcc-libs glibc
+  fontconfig freetype2 ttf-font
+  libglvnd vulkan-icd-loader
+  wayland libxkbcommon libx11 libxcb libxcursor libxi libxrandr
+  ca-certificates
+)
+makedepends=(cargo clang llvm cmake python git gperf m4 pkgconf curl)
+optdepends=(
+  'vulkan-driver: hardware rendering (zero-copy GPU path)'
+  'cargo-about: third-party licence list when building from source'
+)
+# !lto: makepkg's -flto breaks SpiderMonkey's C++ build. !debug: Servo's debug
+# info is many GB; the dist profile strips the binary.
+options=(!lto !debug)
+source=()
+
+_root="$(realpath "$startdir/../..")"
+
+pkgver() {
+  cd "$_root"
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  [[ -n ${TRUST_PREBUILT:-} ]] && return 0
+  cd "$_root"
+  export CARGO_TARGET_DIR="$srcdir/target"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo build -p trust-browser --profile dist --locked
+  bash scripts/fetch-filters.sh
+  bash scripts/fetch-filters.sh --bundle "$srcdir/filters"
+  if command -v cargo-about >/dev/null; then
+    cargo about generate about.hbs -o "$srcdir/THIRD-PARTY-LICENSES.html"
+  fi
+}
+
+package() {
+  local bin filters notices
+  if [[ -n ${TRUST_PREBUILT:-} ]]; then
+    bin="$TRUST_PREBUILT/trust"
+    filters="$TRUST_PREBUILT/filters/cache"
+    notices="$TRUST_PREBUILT/THIRD-PARTY-LICENSES.html"
+  else
+    bin="$srcdir/target/dist/trust"
+    filters="$srcdir/filters"
+    notices="$srcdir/THIRD-PARTY-LICENSES.html"
+  fi
+
+  cd "$_root"
+  install -Dm755 "$bin" "$pkgdir/usr/bin/trust-browser"
+  install -Dm644 -t "$pkgdir/usr/share/trust-browser/filters" "$filters"/*.txt
+  [[ -f $filters/SOURCES.md ]] && install -Dm644 -t "$pkgdir/usr/share/trust-browser/filters" "$filters/SOURCES.md"
+
+  install -Dm644 packaging/linux/trust-browser.desktop "$pkgdir/usr/share/applications/trust-browser.desktop"
+  install -Dm644 packaging/linux/trust-browser.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/trust-browser.svg"
+
+  local licdir="$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 -t "$licdir" LICENSE LICENSING.md LICENSES/GPL-3.0.txt crates/trust-browser/src/webview/LICENSE-MIT
+  [[ -f $notices ]] && install -Dm644 -t "$licdir" "$notices"
+  install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md
+}

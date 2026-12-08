@@ -1,7 +1,7 @@
 # tRUST — notes for Claude Code
 
-Privacy-first browser: Servo engine, Slint UI. See README.md (Dutch) for the
-overview. The user writes Dutch; reply in Dutch, keep code and comments in English.
+Privacy-first browser: Servo engine, Slint UI. See README.md for the
+overview and LICENSING.md for licences. The user writes Dutch; reply in Dutch, keep code and comments in English.
 
 ## Two environments
 
@@ -86,10 +86,16 @@ waits (deserialising is fast, so the wait is short).
 
 ## Priorities
 
-1. Get the base building in Codespaces; commit `Cargo.lock`.
+1. Done: base builds in Codespaces; `Cargo.lock` committed.
 2. Verify the zero-copy path on a real Windows machine (CI build).
-3. Investigate the network-layer filter hook (rule 2), then move blocking there.
-4. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
+3. Linux packages that install by the rules. Now: pacman (`packaging/arch/PKGBUILD`,
+   CI job `package-arch` repackages the Linux build in an Arch container, checked with
+   namcap); the user tests it on CachyOS. Installed command is `trust-browser` (`trust`
+   is p11-kit's on Arch); app id `trust-browser` (`app.rs` `APP_ID`) must match the
+   desktop file. Filter lookup order is in `main.rs` `find_filters_dir`. Flatpak/`.deb`
+   later, on request.
+4. Investigate the network-layer filter hook (rule 2), then move blocking there.
+5. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
    - cosmetic filters: `adblock::Engine` cosmetic resources per URL -> inject CSS;
    - scriptlets (`##+js`): load uBO's scriptlet resources into the engine, inject the
      resulting script before page scripts;
@@ -98,10 +104,14 @@ waits (deserialising is fast, so the wait is short).
    for user content / user scripts in the `servo` crate); if not, design a small
    upstreamable hook, like rule 2.
    LICENSE: uBO scriptlets and uAssets are GPLv3. Downloading lists at runtime is fine;
-   do NOT bundle uBO scriptlet code into the binary without the user deciding on the
-   licensing consequences first.
-5. Serialised filter engine loaded in the background; automatic list updates.
-6. Back to a Slint release once servo/mozjs#831 is resolved.
+   do NOT bundle uBO scriptlet code into the binary without the user deciding first
+   (compatible while builds use Slint under GPL-3.0; see LICENSING.md).
+6. Serialised filter engine loaded in the background; the browser downloads and updates
+   the lists itself, including ones that may not be bundled (Peter Lowe's).
+7. UI language follows the system locale: Slint `@tr()` strings, translations bundled
+   into the binary, locale chosen at start-up. Keep UI strings in `.slint` (English
+   source strings), never hard-coded in Rust.
+8. Back to a Slint release once servo/mozjs#831 is resolved.
 
 ## Known limits (do not oversell these to the user)
 
@@ -125,3 +135,17 @@ waits (deserialising is fast, so the wait is short).
 
 - Commit `Cargo.lock`; upgrade Servo and Slint deliberately and together.
 - The UI must stay previewable without Rust: no Rust-only types in `.slint` files.
+- All documentation in English (README, LICENSING, comments); only replies to the user
+  are in Dutch.
+
+## Licensing (see LICENSING.md)
+
+- Our code: MPL-2.0 (`LICENSE`); vendored webview files: MIT. New files: MPL-2.0.
+- Builds: Slint is used under GPL-3.0-only, so a distributed build is GPL-3.0 as a whole.
+  Switching to Slint's Royalty-free licence (requires crediting Slint in the app) is the
+  user's decision.
+- CI ships `LICENSE`, `LICENSING.md`, `LICENSES/`, `THIRD-PARTY-LICENSES.html`
+  (cargo-about, `about.toml`/`about.hbs`) and `SOURCE.txt` with every build. A new
+  dependency with a licence not in `about.toml`'s `accepted` list fails the CI package
+  step: check its compatibility with GPL-3.0 before adding it there.
+- Filter lists: `filters/lists.txt` names each licence; `none` = never bundled.

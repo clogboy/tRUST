@@ -67,14 +67,43 @@ fn parse_args() -> Config {
             other => start = Some(other.to_owned()),
         }
     }
-    // A downloaded build ships filters/ beside the executable; in the repo
-    // they are in filters/cache (scripts/fetch-filters.sh).
-    let filters_dir = filters_dir.unwrap_or_else(|| {
-        let beside_exe =
-            std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("filters/cache")));
-        let in_repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../filters/cache");
-        beside_exe.filter(|p| p.is_dir()).unwrap_or(in_repo)
-    });
+    let filters_dir = filters_dir.unwrap_or_else(find_filters_dir);
     let start_url = trust_privacy::resolve_input(start.as_deref().unwrap_or("https://servo.org"));
     Config { filters_dir, start_url, render_mode }
+}
+
+/// Where the filter lists are, first match wins:
+/// 1. `filters/cache` beside the executable (the portable CI zip);
+/// 2. the user's data dir (`~/.local/share/trust-browser/filters`,
+///    `%APPDATA%\trust-browser\filters`), for lists the user or the browser adds;
+/// 3. on Linux, `$XDG_DATA_DIRS/trust-browser/filters` (installed packages:
+///    `/usr/share/trust-browser/filters`);
+/// 4. in debug builds only, the repository's `filters/cache`.
+fn find_filters_dir() -> PathBuf {
+    let mut candidates = Vec::new();
+    if let Some(dir) = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.to_owned())) {
+        candidates.push(dir.join("filters/cache"));
+    }
+    if let Some(data) = dirs::data_dir() {
+        candidates.push(data.join("trust-browser/filters"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dirs = std::env::var("XDG_DATA_DIRS")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        candidates.extend(dirs.split(':').map(|d| PathBuf::from(d).join("trust-browser/filters")));
+    }
+    #[cfg(debug_assertions)]
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../filters/cache"));
+
+    // A directory with at least one list; otherwise the first candidate, so the
+    // "no filter lists" warning names a sensible place.
+    let has_lists = |dir: &PathBuf| {
+        std::fs::read_dir(dir).is_ok_and(|entries| {
+            entries.flatten().any(|e| e.path().extension().is_some_and(|x| x == "txt"))
+        })
+    };
+    candidates.iter().find(|d| has_lists(d)).or(candidates.first()).cloned().unwrap_or_default()
 }
