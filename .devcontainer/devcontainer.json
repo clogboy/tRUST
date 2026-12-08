@@ -1,0 +1,41 @@
+{
+  "name": "tRUST engine (Servo)",
+  "build": { "dockerfile": "Dockerfile" },
+
+  // Servo is a big build: SpiderMonkey, WebRender, ~1000 crates.
+  // Pick at least an 8-core / 32 GB machine; 16-core is much faster.
+  "hostRequirements": { "cpus": 8, "memory": "32gb", "storage": "64gb" },
+
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1": { "profile": "minimal" },
+    // A desktop in the browser (noVNC, port 6080) to see the window run.
+    "ghcr.io/devcontainers/features/desktop-lite:1": {}
+  },
+
+  "forwardPorts": [6080],
+  "portsAttributes": { "6080": { "label": "Desktop (password: vscode)" } },
+
+  "containerEnv": {
+    // No GPU in Codespaces: Mesa renders GL in software (llvmpipe).
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "CARGO_INCREMENTAL": "0",
+    "RUST_LOG": "info"
+  },
+
+  "postCreateCommand": "bash scripts/fetch-filters.sh && cargo test -p trust-protocol -p trust-privacy",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "tamasfe.even-better-toml",
+        "vadimcn.vscode-lldb"
+      ],
+      "settings": {
+        // rust-analyzer on all of Servo is heavy; check only our crates by default.
+        "rust-analyzer.check.workspace": false,
+        "rust-analyzer.cargo.targetDir": true
+      }
+    }
+  }
+}

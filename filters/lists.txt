@@ -1,0 +1,10 @@
+# Filter lists to download into filters/cache/ (one "name url" per line).
+# Same defaults as uBlock Origin. Parsed by scripts/fetch-filters.sh.
+easylist        https://easylist.to/easylist/easylist.txt
+easyprivacy     https://easylist.to/easylist/easyprivacy.txt
+ubo-filters     https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt
+ubo-privacy     https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt
+ubo-badware     https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt
+ubo-unbreak     https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt
+ubo-quick-fixes https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt
+peter-lowe      https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext

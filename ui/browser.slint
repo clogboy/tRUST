@@ -1,0 +1,252 @@
+// The tRUST browser window. Edit with live preview in VS Code (Slint
+// extension): no Rust needed. Rust fills the `in` properties and handles
+// the callbacks (crates/trust-browser/src/app.rs); the web page arrives as
+// the `page` image, rendered by Servo.
+
+import { LineEdit } from "std-widgets.slint";
+
+global Theme {
+    out property <color> bg: #16181d;
+    out property <color> field: #22252c;
+    out property <color> field-hover: #2b2f38;
+    out property <color> text: #e6e8ee;
+    out property <color> muted: #8b90a0;
+    out property <color> accent: #f46623;
+    out property <color> ok: #3fb68b;
+    out property <length> toolbar-height: 48px;
+}
+
+component IconButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> tooltip;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: touch.has-hover && enabled ? Theme.field : transparent;
+    accessible-role: button;
+    accessible-label: tooltip;
+
+    Text {
+        text: glyph;
+        color: Theme.text;
+        opacity: enabled ? 1 : 0.35;
+        font-size: 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component BrowserWindow inherits Window {
+    // ---- state, set by Rust ----
+    in property <image> page;
+    in property <string> url;
+    in property <string> page-title;
+    in property <bool> loading;
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    in property <int> blocked;
+    in property <bool> shields-enabled: true;
+    // 0 = other (file:, about:), 1 = https, 2 = plain http
+    in property <int> security;
+
+    // ---- user actions, handled by Rust ----
+    callback navigate(string);
+    callback go-back();
+    callback go-forward();
+    callback reload();
+    callback stop();
+    callback toggle-shields();
+
+    // ---- input for the page; positions in logical px within the page area ----
+    callback page-pointer(/* button: 0 left 1 middle 2 right 3 back 4 forward */ int, /* down */ bool, length, length);
+    callback page-moved(length, length);
+    callback page-scroll(/* dx */ length, /* dy */ length, length, length);
+    callback page-key(/* text */ string, /* down */ bool, /* shift */ bool, /* ctrl */ bool, /* alt */ bool, /* meta */ bool);
+    callback page-resized(length, length);
+
+    // Size of the page area, for Rust's first layout.
+    out property <length> page-width: page-area.width;
+    out property <length> page-height: page-area.height;
+
+    public function focus-address-bar() {
+        address.focus();
+        address.select-all();
+    }
+
+    title: page-title == "" ? "tRUST" : page-title + " - tRUST";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    background: Theme.bg;
+
+    VerticalLayout {
+        // ---------------- toolbar ----------------
+        HorizontalLayout {
+            height: Theme.toolbar-height;
+            padding: 7px; // (48 - 34) / 2: centres the 34px controls
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 4px;
+
+            IconButton {
+                glyph: "←";
+                tooltip: "Back (Alt+Left)";
+                enabled: root.can-go-back;
+                clicked => { root.go-back(); }
+            }
+            IconButton {
+                glyph: "→";
+                tooltip: "Forward (Alt+Right)";
+                enabled: root.can-go-forward;
+                clicked => { root.go-forward(); }
+            }
+            IconButton {
+                glyph: root.loading ? "✕" : "↻";
+                tooltip: root.loading ? "Stop" : "Reload (F5)";
+                clicked => { if root.loading { root.stop(); } else { root.reload(); } }
+            }
+
+            // Address bar
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: 8px;
+                background: address.has-focus ? Theme.field-hover : Theme.field;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: root.security == 1 ? Theme.ok : root.security == 2 ? Theme.accent : Theme.muted;
+                        }
+                    }
+                    address := LineEdit {
+                        placeholder-text: "Search or enter address";
+                        accepted(text) => {
+                            root.navigate(text);
+                            page-focus.focus();
+                        }
+                    }
+                }
+                // Load progress
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 2px;
+                    height: 2px;
+                    width: root.loading ? parent.width * 0.7 : 0;
+                    background: Theme.accent;
+                    animate width { duration: root.loading ? 4s : 0ms; easing: ease-out; }
+                }
+            }
+
+            // Shield: blocked count, click to switch blocking for this site
+            Rectangle {
+                width: 64px;
+                border-radius: 8px;
+                background: shield-touch.has-hover ? Theme.field : transparent;
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: "🛡";
+                        vertical-alignment: center;
+                        color: root.shields-enabled ? Theme.accent : Theme.muted;
+                    }
+                    Text {
+                        text: root.shields-enabled ? "\{root.blocked}" : "off";
+                        vertical-alignment: center;
+                        color: root.shields-enabled ? Theme.accent : Theme.muted;
+                    }
+                }
+                shield-touch := TouchArea {
+                    clicked => { root.toggle-shields(); }
+                }
+            }
+        }
+
+        // ---------------- page ----------------
+        page-area := Rectangle {
+            vertical-stretch: 1;
+            background: white;
+            clip: true;
+
+            changed width => { root.page-resized(self.width, self.height); }
+            changed height => { root.page-resized(self.width, self.height); }
+
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.page;
+                image-fit: fill;
+            }
+
+            // Shown in the live preview, where no engine provides a page.
+            if root.page.width == 0: Text {
+                text: "Web page (rendered by Servo)";
+                color: Theme.muted;
+                font-size: 20px;
+            }
+
+            mouse := TouchArea {
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down || e.kind == PointerEventKind.up {
+                        if e.kind == PointerEventKind.down { page-focus.focus(); }
+                        root.page-pointer(
+                            e.button == PointerEventButton.left ? 0
+                                : e.button == PointerEventButton.middle ? 1
+                                : e.button == PointerEventButton.right ? 2
+                                : e.button == PointerEventButton.back ? 3 : 4,
+                            e.kind == PointerEventKind.down, self.mouse-x, self.mouse-y);
+                    }
+                }
+                changed mouse-x => { root.page-moved(self.mouse-x, self.mouse-y); }
+                changed mouse-y => { root.page-moved(self.mouse-x, self.mouse-y); }
+                scroll-event(e) => {
+                    root.page-scroll(e.delta-x, e.delta-y, self.mouse-x, self.mouse-y);
+                    accept
+                }
+            }
+
+            page-focus := FocusScope {
+                // Browser shortcuts first, everything else goes to the page.
+                key-pressed(e) => {
+                    if e.modifiers.control && (e.text == "l" || e.text == "L") {
+                        root.focus-address-bar();
+                        accept
+                    } else if e.text == Key.F5 || (e.modifiers.control && (e.text == "r" || e.text == "R")) {
+                        root.reload();
+                        accept
+                    } else if e.modifiers.alt && e.text == Key.LeftArrow {
+                        root.go-back();
+                        accept
+                    } else if e.modifiers.alt && e.text == Key.RightArrow {
+                        root.go-forward();
+                        accept
+                    } else {
+                        root.page-key(e.text, true, e.modifiers.shift, e.modifiers.control, e.modifiers.alt, e.modifiers.meta);
+                        accept
+                    }
+                }
+                key-released(e) => {
+                    root.page-key(e.text, false, e.modifiers.shift, e.modifiers.control, e.modifiers.alt, e.modifiers.meta);
+                    accept
+                }
+            }
+        }
+    }
+
+    // Keep the address bar in step with the page, unless the user is typing.
+    changed url => {
+        if !address.has-focus { address.text = root.url; }
+    }
+}
