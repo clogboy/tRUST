@@ -4,7 +4,7 @@ name: build
 
 on:
   push:
-    branches: [main]
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -39,7 +39,7 @@ jobs:
         run: npm install --no-audit --no-fund && npm run check
 
   # The full browser, Servo included. Long (first run 1-2 h, cached runs much
-  # less), so only on main and on demand, not on every pull request.
+  # less), so only on master and on demand, not on every pull request.
   build:
     needs: check
     if: github.event_name != 'pull_request'

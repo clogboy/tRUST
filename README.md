@@ -92,7 +92,7 @@ engine nog niet klaar, dan wacht het verzoek kort.
    in software: traag, maar je kunt het testen.
 
 **Uitproberen op Windows (deze PC)**
-Elke push naar `main` bouwt via GitHub Actions een Windows- en Linux-versie. Download
+Elke push naar `master` bouwt via GitHub Actions een Windows- en Linux-versie. Download
 `trust-windows-x86_64` onder Actions → laatste run → Artifacts, pak uit en start
 `trust.exe`. De UI zit in de exe gecompileerd. Een UI-wijziging zie je in de echte
 browser dus pas na een nieuwe build; voor snel itereren is de live preview er.

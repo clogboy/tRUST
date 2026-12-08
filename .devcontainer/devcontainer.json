@@ -9,6 +9,8 @@
   "features": {
     "ghcr.io/devcontainers/features/rust:1": { "profile": "minimal" },
     "ghcr.io/devcontainers/features/node:1": {},
+    // SSH server: lets `gh codespace ssh` run commands remotely (used by Claude Code).
+    "ghcr.io/devcontainers/features/sshd:1": {},
     // A desktop in the browser (noVNC, port 6080) to see the window run.
     "ghcr.io/devcontainers/features/desktop-lite:1": {}
   },
