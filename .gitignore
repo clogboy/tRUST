@@ -1,0 +1,6 @@
+/target/
+/dist/
+/filters/cache/
+*.pdb
+.DS_Store
+Thumbs.db

@@ -1,0 +1,47 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/trust-protocol",
+    "crates/trust-privacy",
+    "crates/trust-browser",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+
+[workspace.dependencies]
+trust-protocol = { path = "crates/trust-protocol" }
+trust-privacy = { path = "crates/trust-privacy" }
+
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+log = "0.4"
+env_logger = "0.11"
+anyhow = "1"
+
+# Servo is pulled from git. The first `cargo build` in Codespaces writes the
+# exact commit into Cargo.lock: COMMIT Cargo.lock so every machine and CI
+# builds the same engine. Upgrade deliberately with `cargo update -p servo`.
+servo = { git = "https://github.com/servo/servo", branch = "main" }
+
+# Servo builds its dependencies in dev mode too: without optimisation it is
+# unusably slow, so optimise dependencies but keep our own crates quick to build.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+debug = false
+lto = "thin"
+
+# Used by CI for downloadable builds.
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+strip = true

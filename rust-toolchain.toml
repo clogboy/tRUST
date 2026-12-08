@@ -1,0 +1,6 @@
+[toolchain]
+# Servo tracks recent stable Rust. If the build asks for a newer compiler,
+# raise this to the version in Servo's own rust-toolchain.toml.
+channel = "stable"
+components = ["rustfmt", "clippy", "rust-src"]
+profile = "minimal"

@@ -1,0 +1,27 @@
+[package]
+name = "trust-browser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The tRUST browser: Servo engine, HTML UI, uBO-style blocking."
+
+[[bin]]
+name = "trust"
+path = "src/main.rs"
+
+[dependencies]
+trust-protocol.workspace = true
+trust-privacy.workspace = true
+servo.workspace = true
+url.workspace = true
+log.workspace = true
+env_logger.workspace = true
+anyhow.workspace = true
+
+# These must be the same major versions Servo uses, or types will not match.
+# If `cargo build` reports two versions of one of these crates, align it with
+# `cargo tree -i <crate>`.
+winit = "0.30"
+euclid = "0.22"
+http = "1"
+keyboard-types = "0.8"

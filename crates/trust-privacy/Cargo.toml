@@ -1,0 +1,13 @@
+[package]
+name = "trust-privacy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Content blocking with uBlock Origin / EasyList filter lists, and URL cleaning. No Servo dependency: builds and tests in seconds."
+
+[dependencies]
+# Brave's filter engine: parses uBO/ABP syntax (EasyList, EasyPrivacy, uAssets).
+adblock = "0.9"
+url.workspace = true
+log.workspace = true
+anyhow.workspace = true

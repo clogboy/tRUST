@@ -1,0 +1,6 @@
+# One codebase, two OSes: store text with LF so Windows checkouts and the
+# Linux Codespace see identical files (and shell scripts keep working).
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary
