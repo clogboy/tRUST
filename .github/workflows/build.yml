@@ -17,7 +17,7 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  # Seconds to minutes: protocol and privacy crates do not build Servo.
+  # Minutes: the UI check and the privacy crate do not build Servo.
   check:
     strategy:
       fail-fast: false
@@ -30,7 +30,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: check
-      - run: cargo test -p trust-protocol -p trust-privacy
+      - run: cargo test -p trust-privacy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Slint UI
+        working-directory: tools/ui-check
+        run: npm install --no-audit --no-fund && npm run check
 
   # The full browser, Servo included. Long (first run 1-2 h, cached runs much
   # less), so only on main and on demand, not on every pull request.
@@ -96,7 +102,6 @@ jobs:
           target="${CARGO_TARGET_DIR:-target}"
           mkdir -p "dist/trust/filters"
           cp "$target/dist/${{ matrix.exe }}" dist/trust/
-          cp -r ui dist/trust/ui
           cp -r filters/cache dist/trust/filters/cache
           cp README.md dist/trust/
 

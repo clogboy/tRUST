@@ -8,6 +8,7 @@
 
   "features": {
     "ghcr.io/devcontainers/features/rust:1": { "profile": "minimal" },
+    "ghcr.io/devcontainers/features/node:1": {},
     // A desktop in the browser (noVNC, port 6080) to see the window run.
     "ghcr.io/devcontainers/features/desktop-lite:1": {}
   },
@@ -22,12 +23,13 @@
     "RUST_LOG": "info"
   },
 
-  "postCreateCommand": "bash scripts/fetch-filters.sh && cargo test -p trust-protocol -p trust-privacy",
+  "postCreateCommand": "bash scripts/fetch-filters.sh && cargo test -p trust-privacy",
 
   "customizations": {
     "vscode": {
       "extensions": [
         "rust-lang.rust-analyzer",
+        "Slint.slint",
         "tamasfe.even-better-toml",
         "vadimcn.vscode-lldb"
       ],

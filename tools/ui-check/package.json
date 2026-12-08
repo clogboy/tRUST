@@ -1,0 +1,11 @@
+{
+  "name": "trust-ui-check",
+  "private": true,
+  "description": "Compiles ui/*.slint with the real Slint compiler, no Rust needed.",
+  "scripts": {
+    "check": "node check.js"
+  },
+  "devDependencies": {
+    "slint-ui": "~1.19.1"
+  }
+}

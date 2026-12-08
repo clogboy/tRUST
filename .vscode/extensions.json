@@ -1,0 +1,5 @@
+{
+  // Slint: syntax, errors and live preview of ui/*.slint (no Rust needed).
+  // rust-analyzer: for Codespaces.
+  "recommendations": ["Slint.slint", "rust-lang.rust-analyzer", "tamasfe.even-better-toml"]
+}
