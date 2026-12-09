@@ -1,9 +1,9 @@
-// The tRUST browser window. Edit with live preview in VS Code (Slint
+// The Equis browser window (formerly tRUST). Edit with live preview in VS Code (Slint
 // extension): no Rust needed. The page area is the `Webview` component
 // (ui/webview.slint, from Slint's Servo example): Servo renders into a GPU
 // texture that Slint shows without a CPU copy. Rust fills the `in`
-// properties below (crates/trust-browser/src/webview/delegate.rs) and
-// handles the callbacks (crates/trust-browser/src/app.rs).
+// properties below (crates/equis/src/webview/delegate.rs) and
+// handles the callbacks (crates/equis/src/app.rs).
 
 import { Button, LineEdit } from "std-widgets.slint";
 import { Webview, WebviewLogic } from "webview.slint";
@@ -21,6 +21,13 @@ global Theme {
     out property <color> accent: #f46623;
     out property <color> ok: #3fb68b;
     out property <length> toolbar-height: 48px;
+}
+
+// One tab in the tab bar (filled by Rust, crates/equis/src/tabs.rs).
+export struct TabItem {
+    title: string,
+    url: string,
+    loading: bool,
 }
 
 // Toolbar icons are SVG files (ui/icons/), compiled into the binary: font glyphs
@@ -65,9 +72,19 @@ export component BrowserWindow inherits Window {
     in property <bool> software-mode;  // requested: software (CPU) rendering
     in property <bool> cpu-adapter;    // Slint renders on a CPU adapter (WARP / lavapipe)
     in property <bool> zero-copy: true; // Servo frames shared as GPU textures, no readback
+    in property <int> zoom-percent: 100;
+    in property <[TabItem]> tabs: [{ title: "New tab", url: "", loading: false }];
+    in property <int> active-tab: 0;
 
     // ---- user actions handled by Rust (navigation goes straight to the webview) ----
     callback stop();
+    // -1 = zoom out, +1 = zoom in, 0 = back to 100%
+    callback zoom(/* step */ int);
+    callback new-tab();
+    callback close-tab(/* index */ int);
+    callback select-tab(/* index */ int);
+    // +1 = next tab, -1 = previous (wrapping)
+    callback cycle-tab(/* step */ int);
     callback toggle-shields();
     // Saves the mode and restarts the browser (the renderer is chosen at start-up).
     callback set-render-mode(/* software */ bool);
@@ -77,12 +94,82 @@ export component BrowserWindow inherits Window {
         address.select-all();
     }
 
-    title: page-title == "" ? "tRUST" : page-title + " - tRUST";
+    title: page-title == "" ? "Equis" : page-title + " - Equis";
     preferred-width: 1280px;
     preferred-height: 800px;
     background: Theme.bg;
 
     VerticalLayout {
+        // ---------------- tab bar ----------------
+        HorizontalLayout {
+            height: 36px;
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            spacing: 2px;
+
+            for item[index] in root.tabs: Rectangle {
+                property <bool> active: index == root.active-tab;
+                horizontal-stretch: 1;
+                max-width: 220px;
+                min-width: 60px;
+                border-radius: 8px;
+                background: active ? Theme.field-hover : tab-touch.has-hover ? Theme.field : transparent;
+                accessible-role: tab;
+                accessible-label: item.title;
+
+                tab-touch := TouchArea {
+                    clicked => { root.select-tab(index); }
+                    // Middle click closes the tab, as in other browsers.
+                    pointer-event(e) => {
+                        if e.kind == PointerEventKind.up && e.button == PointerEventButton.middle {
+                            root.close-tab(index);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 4px;
+                    spacing: 4px;
+                    Text {
+                        text: item.loading ? "… " + item.title : item.title;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        color: active ? Theme.text : Theme.muted;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 6px;
+                            background: close-touch.has-hover ? Theme.field : transparent;
+                            accessible-role: button;
+                            accessible-label: "Close tab (Ctrl+W)";
+                            Image {
+                                source: @image-url("icons/close.svg");
+                                width: 12px;
+                                height: 12px;
+                                colorize: active ? Theme.text : Theme.muted;
+                            }
+                            close-touch := TouchArea {
+                                clicked => { root.close-tab(index); }
+                            }
+                        }
+                    }
+                }
+            }
+            IconButton {
+                icon: @image-url("icons/plus.svg");
+                tooltip: "New tab (Ctrl+T)";
+                width: 32px;
+                height: 32px;
+                clicked => { root.new-tab(); }
+            }
+            Rectangle { horizontal-stretch: 0.001; } // keeps tabs left-aligned
+        }
+
         // ---------------- toolbar ----------------
         HorizontalLayout {
             height: Theme.toolbar-height;
@@ -105,7 +192,7 @@ export component BrowserWindow inherits Window {
             }
             IconButton {
                 icon: root.loading ? @image-url("icons/stop.svg") : @image-url("icons/reload.svg");
-                tooltip: root.loading ? "Stop" : "Reload (F5)";
+                tooltip: root.loading ? "Stop (Esc)" : "Reload (F5)";
                 clicked => { if root.loading { root.stop(); } else { webview.reload(); } }
             }
 
@@ -142,6 +229,25 @@ export component BrowserWindow inherits Window {
                     width: root.loading ? parent.width * 0.7 : 0;
                     background: Theme.accent;
                     animate width { duration: root.loading ? 4s : 0ms; easing: ease-out; }
+                }
+            }
+
+            // Zoom level, only when not 100%; click to reset.
+            if root.zoom-percent != 100: Rectangle {
+                width: 56px;
+                border-radius: 8px;
+                background: zoom-touch.has-hover ? Theme.field : transparent;
+                accessible-role: button;
+                accessible-label: "Zoom \{root.zoom-percent}%, reset (Ctrl+0)";
+                Text {
+                    text: "\{root.zoom-percent}%";
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    color: Theme.muted;
+                }
+                zoom-touch := TouchArea {
+                    clicked => { root.zoom(0); }
                 }
             }
 
@@ -262,6 +368,44 @@ export component BrowserWindow inherits Window {
                     }
                     if e.modifiers.alt && e.text == Key.RightArrow {
                         self.forward();
+                        return true;
+                    }
+                    if e.modifiers.control && (e.text == "t" || e.text == "T") {
+                        root.new-tab();
+                        return true;
+                    }
+                    if e.modifiers.control && (e.text == "w" || e.text == "W") {
+                        root.close-tab(root.active-tab);
+                        return true;
+                    }
+                    // Ctrl+Tab / Ctrl+PageDown: next tab; with Shift / PageUp: previous.
+                    if e.modifiers.control && (e.text == Key.Tab || e.text == Key.Backtab) {
+                        root.cycle-tab(e.modifiers.shift || e.text == Key.Backtab ? -1 : 1);
+                        return true;
+                    }
+                    if e.modifiers.control && e.text == Key.PageDown {
+                        root.cycle-tab(1);
+                        return true;
+                    }
+                    if e.modifiers.control && e.text == Key.PageUp {
+                        root.cycle-tab(-1);
+                        return true;
+                    }
+                    if e.text == Key.Escape && root.loading {
+                        root.stop();
+                        return true;
+                    }
+                    // Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0: zoom (also on the numpad).
+                    if e.modifiers.control && (e.text == "=" || e.text == "+") {
+                        root.zoom(1);
+                        return true;
+                    }
+                    if e.modifiers.control && (e.text == "-" || e.text == "_") {
+                        root.zoom(-1);
+                        return true;
+                    }
+                    if e.modifiers.control && e.text == "0" {
+                        root.zoom(0);
                         return true;
                     }
                     false

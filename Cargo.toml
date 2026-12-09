@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/trust-privacy",
-    "crates/trust-browser",
+    "crates/equis-privacy",
+    "crates/equis",
 ]
 
 [workspace.package]
@@ -11,7 +11,7 @@ edition = "2021"
 license = "MPL-2.0"
 
 [workspace.dependencies]
-trust-privacy = { path = "crates/trust-privacy" }
+equis-privacy = { path = "crates/equis-privacy" }
 
 url = "2"
 log = "0.4"
@@ -19,7 +19,7 @@ env_logger = "0.11"
 anyhow = "1"
 
 # Servo (crates.io) and Slint (pinned git revision) are declared in
-# crates/trust-browser/Cargo.toml, in the version combination of Slint's
+# crates/equis/Cargo.toml, in the version combination of Slint's
 # Servo example. COMMIT Cargo.lock so every machine and CI build the same.
 
 # Servo builds its dependencies in dev mode too: without optimisation it is

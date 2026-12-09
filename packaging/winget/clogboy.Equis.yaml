@@ -1,0 +1,6 @@
+# winget version manifest TEMPLATE (see clogboy.Equis.installer.yaml).
+PackageIdentifier: clogboy.Equis
+PackageVersion: ${VERSION}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.10.0

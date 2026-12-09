@@ -1,7 +1,13 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
+//
+// Equis: modified. Address input via equis_privacy::resolve_input; events go to
+// the active tab (`adapter.webview()`); clicks and key presses are noted as user
+// activation for pop-ups.
 
 use std::rc::Rc;
+
+use slint::language::PointerEventKind;
 
 use winit::dpi::PhysicalSize;
 
@@ -40,8 +46,8 @@ impl<'a> WebViewEvents<'a> {
         self.app.global::<WebviewLogic>().on_loadUrl(move |url| {
             let adapter = upgrade_adapter(&adapter_weak);
             let webview = adapter.webview();
-            // tRUST: private search + tracking parameters stripped.
-            webview.load(trust_privacy::resolve_input(&url));
+            // Equis: private search + tracking parameters stripped.
+            webview.load(equis_privacy::resolve_input(&url));
         });
     }
 
@@ -121,6 +127,10 @@ impl<'a> WebViewEvents<'a> {
         let adapter_weak = Rc::downgrade(&self.adapter);
         self.app.global::<WebviewLogic>().on_pointer(move |pointer_event, x, y| {
             let adapter = upgrade_adapter(&adapter_weak);
+            // Equis: a click is user activation (pop-ups are allowed right after one).
+            if pointer_event.kind == PointerEventKind::Down {
+                adapter.note_user_activation();
+            }
             let webview = adapter.webview();
             let point = DevicePoint::new(x, y);
             let input_event =
@@ -133,6 +143,9 @@ impl<'a> WebViewEvents<'a> {
         let adapter_weak = Rc::downgrade(&self.adapter);
         self.app.global::<WebviewLogic>().on_key_event(move |event, is_pressed| {
             let adapter = upgrade_adapter(&adapter_weak);
+            if is_pressed {
+                adapter.note_user_activation(); // Equis: see on_pointer
+            }
             let webview = adapter.webview();
             let input_event = convert_slint_key_event_to_servo_input_event(&event, is_pressed);
             webview.notify_input_event(input_event);

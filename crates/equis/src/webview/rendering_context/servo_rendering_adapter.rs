@@ -1,7 +1,7 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 //
-// tRUST: modified. Adds `uses_gpu_sharing` so the UI can show which path is
+// Equis: modified. Adds `uses_gpu_sharing` so the UI can show which path is
 // active; nothing else changed.
 
 use std::rc::Rc;
@@ -50,7 +50,7 @@ pub fn try_create_gpu_context(
 pub trait ServoRenderingAdapter {
     fn current_framebuffer_as_image(&self) -> Image;
     fn get_rendering_context(&self) -> Rc<dyn RenderingContext>;
-    /// tRUST: true when frames are shared as GPU textures (zero-copy),
+    /// Equis: true when frames are shared as GPU textures (zero-copy),
     /// false when they are read back through the CPU.
     fn uses_gpu_sharing(&self) -> bool;
 }

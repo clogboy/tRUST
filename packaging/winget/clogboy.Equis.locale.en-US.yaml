@@ -1,0 +1,17 @@
+# winget default-locale manifest TEMPLATE (see clogboy.Equis.installer.yaml).
+PackageIdentifier: clogboy.Equis
+PackageVersion: ${VERSION}
+PackageLocale: en-US
+Publisher: clogboy
+PublisherUrl: https://github.com/clogboy
+PackageName: Equis
+PackageUrl: https://github.com/clogboy/tRUST
+License: GPL-3.0-only
+LicenseUrl: https://github.com/clogboy/tRUST/blob/master/LICENSING.md
+ShortDescription: Privacy-first web browser on the Servo engine with a Slint UI
+Tags:
+  - browser
+  - privacy
+  - servo
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

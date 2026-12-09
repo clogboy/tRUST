@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // From Slint's examples/servo (src/webview/webview.slint).
-// tRUST: modified. Added the `shortcut` callback; nothing else changed.
+// Equis: modified. Added the `shortcut` callback; nothing else changed.
 
 import { Palette } from "std-widgets.slint";
 
@@ -33,7 +33,7 @@ export component Webview {
 
     out property <string> current_url: WebviewLogic.current_url;
 
-    // tRUST: browser shortcuts get the key first; return true to keep it
+    // Equis: browser shortcuts get the key first; return true to keep it
     // from the page.
     callback shortcut(event: KeyEvent) -> bool;
 

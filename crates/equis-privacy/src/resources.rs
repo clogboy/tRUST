@@ -3,7 +3,7 @@
 //! tracker. Filter lists name them with `$redirect=` / `$redirect-rule=`, using
 //! uBlock Origin's resource names.
 //!
-//! Written for tRUST (MPL-2.0). uBO's own resources are GPL-3.0 and are not used
+//! Written for Equis (MPL-2.0). uBO's own resources are GPL-3.0 and are not used
 //! here; see LICENSING.md before bundling them.
 
 use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
@@ -13,7 +13,7 @@ use base64::{prelude::BASE64_STANDARD, Engine as _};
 /// when another filter already blocks the request: it turns "fail" into "serve a
 /// harmless stand-in".
 pub const BUILTIN_RULES: &str = "\
-! tRUST built-in: keep pages working when their tag manager / analytics is blocked.
+! Equis built-in: keep pages working when their tag manager / analytics is blocked.
 ||googletagmanager.com/gtm.js$script,redirect-rule=googletagmanager_gtm.js
 ||googletagmanager.com/gtag/js$script,redirect-rule=googletagmanager_gtm.js
 ||google-analytics.com/analytics.js$script,redirect-rule=google-analytics_analytics.js

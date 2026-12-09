@@ -1,10 +1,11 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 //
-// tRUST: modified. WebView::new takes the privacy state and hands it to the
+// Equis: modified. WebView::new takes the privacy state and hands it to the
 // delegate; the UI is told whether frames are shared zero-copy; `new`
 // returns the adapter so the app can shut Servo down; the Servo event-loop
-// task holds the adapter only while spinning. Nothing else changed.
+// task holds the adapter only while spinning; the adapter keeps the delegate
+// for new tabs. Nothing else changed.
 
 use std::rc::Rc;
 
@@ -123,7 +124,7 @@ impl WebView {
         )
         .unwrap();
 
-        // tRUST: show the active frame path in the toolbar.
+        // Equis: show the active frame path in the toolbar.
         app.set_zero_copy(rendering_adapter.uses_gpu_sharing());
 
         let rendering_adapter_rc = Rc::new(rendering_adapter);
@@ -180,8 +181,10 @@ impl WebView {
 
         let rendering_context = rendering_adapter.get_rendering_context();
 
-        let webview =
-            WebViewBuilder::new(&servo, rendering_context).url(url).delegate(delegate).build();
+        let webview = WebViewBuilder::new(&servo, rendering_context)
+            .url(url)
+            .delegate(delegate.clone())
+            .build();
 
         webview.show();
 
@@ -193,7 +196,8 @@ impl WebView {
         let scale_factor = app.window().scale_factor();
         webview.set_hidpi_scale_factor(Scale::new(scale_factor));
 
-        adapter.set_inner(servo, webview, rendering_adapter);
+        // Equis: the delegate is kept for the webviews of new tabs.
+        adapter.set_inner(servo, webview, rendering_adapter, delegate);
     }
 
     /// Spawns the async event loop for Servo operations.
@@ -210,7 +214,7 @@ impl WebView {
     /// Panics if the async task cannot be spawned
     fn spin_servo_event_loop(state: Rc<SlintServoAdapter>) {
         let state_weak = Rc::downgrade(&state);
-        // tRUST: hold the adapter only while spinning, not across the await:
+        // Equis: hold the adapter only while spinning, not across the await:
         // this task lives until thread-local teardown, and the adapter's wgpu
         // queue must not be dropped that late (wgpu panics). Stops once
         // `SlintServoAdapter::shutdown` has run.
@@ -224,7 +228,12 @@ impl WebView {
                     if !state.is_running() {
                         break;
                     }
-                    state.servo().spin_event_loop();
+                    // Equis: clone the handle so the adapter is not borrowed
+                    // while Servo calls the delegate (tabs change the adapter
+                    // from delegate callbacks, e.g. a pop-up opening as a tab).
+                    let servo = state.servo().clone();
+                    drop(state);
+                    servo.spin_event_loop();
                 }
             }
         })

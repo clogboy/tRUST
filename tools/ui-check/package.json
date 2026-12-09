@@ -1,5 +1,5 @@
 {
-  "name": "trust-ui-check",
+  "name": "equis-ui-check",
   "private": true,
   "description": "Compiles ui/*.slint with the real Slint compiler, no Rust needed.",
   "scripts": {

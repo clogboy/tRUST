@@ -1,5 +1,5 @@
 {
-  "name": "tRUST engine (Servo)",
+  "name": "Equis engine (Servo)",
   "build": { "dockerfile": "Dockerfile" },
 
   // Servo is a big build: SpiderMonkey, WebRender, ~1000 crates.
@@ -28,7 +28,7 @@
     "RUST_LOG": "info"
   },
 
-  "postCreateCommand": "bash scripts/fetch-filters.sh && cargo test -p trust-privacy",
+  "postCreateCommand": "bash scripts/fetch-filters.sh && cargo test -p equis-privacy",
 
   "customizations": {
     "vscode": {

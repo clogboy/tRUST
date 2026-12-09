@@ -1,4 +1,4 @@
-# Build environment for Servo + tRUST on Ubuntu 24.04.
+# Build environment for Servo + Equis on Ubuntu 24.04.
 # Package list follows Servo's own Linux bootstrap (python/servo/platform/linux.py).
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 

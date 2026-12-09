@@ -168,6 +168,18 @@ impl Shields {
         !self.allowed_sites.contains(&site_key(page))
     }
 
+    /// Sites where blocking is off, sorted (for saving them).
+    pub fn disabled_sites(&self) -> Vec<String> {
+        let mut sites: Vec<String> = self.allowed_sites.iter().cloned().collect();
+        sites.sort();
+        sites
+    }
+
+    /// Switch blocking off for saved sites (as given by [`Shields::disabled_sites`]).
+    pub fn disable_sites<S: Into<String>>(&mut self, sites: impl IntoIterator<Item = S>) {
+        self.allowed_sites.extend(sites.into_iter().map(Into::into).filter(|s| !s.is_empty()));
+    }
+
     pub fn set_enabled_for(&mut self, page: &Url, enabled: bool) {
         let key = site_key(page);
         if enabled {
@@ -295,6 +307,26 @@ mod tests {
     }
 
     #[test]
+    fn disabled_sites_survive_a_save_and_load() {
+        let mut shields = Shields::from_lists(["||tracker.example^"]);
+        shields.set_enabled_for(&url("https://www.news.example/a"), false);
+        let saved = shields.disabled_sites();
+        assert_eq!(saved, ["news.example"]);
+
+        let mut restored = Shields::from_lists(["||tracker.example^"]);
+        restored.disable_sites(saved);
+        let page = url("https://news.example/other");
+        assert!(!restored.is_enabled_for(&page));
+        assert!(!restored.should_block(
+            &url("https://tracker.example/t.js"),
+            Some(&page),
+            false,
+            "GET"
+        ));
+        assert!(restored.is_enabled_for(&url("https://elsewhere.example/")));
+    }
+
+    #[test]
     fn blocked_tag_manager_is_replaced_by_a_stub() {
         let shields = Shields::from_lists(["||googletagmanager.com^"]);
         let page = url("https://news.example/");
@@ -340,7 +372,7 @@ mod tests {
 
     #[test]
     fn cached_engine_blocks_the_same_and_is_reused() {
-        let root = std::env::temp_dir().join(format!("trust-cache-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("equis-cache-test-{}", std::process::id()));
         let lists = root.join("lists");
         let cache = root.join("cache");
         std::fs::create_dir_all(&lists).unwrap();

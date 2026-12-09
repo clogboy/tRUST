@@ -1,22 +1,22 @@
 [package]
-name = "trust-browser"
+name = "equis"
 version.workspace = true
 # The webview module comes from Slint's example, which is edition 2024.
 edition = "2024"
 license.workspace = true
 publish = false
-description = "The tRUST browser: Servo engine, Slint UI, uBO-style blocking."
+description = "The Equis browser: Servo engine, Slint UI, uBO-style blocking."
 build = "build.rs"
 
 [[bin]]
-name = "trust"
+name = "equis"
 path = "src/main.rs"
 
 # Versions below follow Slint's examples/servo (the known-good combination):
 # keep them in step with that example when upgrading.
 
 [dependencies]
-trust-privacy.workspace = true
+equis-privacy.workspace = true
 url.workspace = true
 log.workspace = true
 env_logger.workspace = true
@@ -26,7 +26,11 @@ dirs = "6"
 # Headers for responses we serve ourselves (redirect resources); Servo's version.
 http = "1.4"
 
-servo = "0.7.0"
+# Without Servo's default "bundled": FreeType comes from the system (pkg-config)
+# instead of being compiled in. Keep the other defaults. HarfBuzz stays bundled:
+# servo-fonts 0.7 requests harfbuzz-sys's "bundled" feature unconditionally.
+# Every `servo` entry below must repeat `default-features = false`.
+servo = { version = "0.7.0", default-features = false, features = ["baked-in-resources", "clipboard", "js_jit", "multiprocess"] }
 # Pinned to the last Slint revision before parley 0.12, which needs ICU4X 2.3
 # while mozjs pins icu_capi 2.1.2 (servo/mozjs#831). Move to a Slint release
 # once that is resolved. Keep tools/ui-check's slint-ui close to this version.
@@ -44,12 +48,16 @@ smol = "2.0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 surfman = { version = "0.14.0", features = ["sm-angle-default"] }
-servo = { version = "0.7.0", features = ["no-wgl"] }
+servo = { version = "0.7.0", default-features = false, features = ["no-wgl"] }
 windows = { version = "0.62.2", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Foundation", "Win32_Graphics_Dxgi_Common"] }
 wio = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = "0.38.0"
+# Audio/video through the system's GStreamer (linked dynamically; codecs come
+# from the distribution's plugin packages). Linux only: on Windows, Servo 0.7
+# loads the plugins from the exe's own folder and exits if that fails.
+servo = { version = "0.7.0", default-features = false, features = ["media-gstreamer"] }
 
 [build-dependencies]
 gl_generator = "0.14.0"

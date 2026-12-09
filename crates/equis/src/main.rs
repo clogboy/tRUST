@@ -1,15 +1,16 @@
-//! tRUST: a privacy-first browser on the Servo engine with a Slint UI.
+//! Equis: a privacy-first browser on the Servo engine with a Slint UI.
 //!
 //! * `ui/browser.slint`  - the window (compiled in by build.rs).
 //! * `app.rs`            - start-up: Slint with wgpu, then Servo, wiring.
 //! * `privacy.rs`        - filter engine + blocked count for the page.
 //! * `webview/`          - Servo inside Slint, zero-copy GPU frames. From
 //!   Slint's examples/servo (MIT, SixtyFPS GmbH); files we changed say
-//!   "tRUST: modified" at the top.
+//!   "Equis: modified" at the top.
 
 mod app;
 mod privacy;
 mod settings;
+mod tabs;
 mod webview;
 
 // GL extension bindings used by the zero-copy texture sharing (webview/rendering_context).
@@ -39,12 +40,14 @@ pub struct Config {
 
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
+    // Before anything reads the settings or data folders.
+    settings::migrate_from_old_name();
     app::run(parse_args())
 }
 
-const USAGE: &str = "usage: trust [--filters <dir>] [--render hardware|software] [url]";
+const USAGE: &str = "usage: equis [--filters <dir>] [--render hardware|software] [url]";
 
-/// `trust [--filters <dir>] [--render hardware|software] [url]`
+/// `equis [--filters <dir>] [--render hardware|software] [url]`
 fn parse_args() -> Config {
     let mut filters_dir = None;
     let mut render_mode = None;
@@ -68,16 +71,16 @@ fn parse_args() -> Config {
         }
     }
     let filters_dir = filters_dir.unwrap_or_else(find_filters_dir);
-    let start_url = trust_privacy::resolve_input(start.as_deref().unwrap_or("https://servo.org"));
+    let start_url = equis_privacy::resolve_input(start.as_deref().unwrap_or("https://servo.org"));
     Config { filters_dir, start_url, render_mode }
 }
 
 /// Where the filter lists are, first match wins:
 /// 1. `filters/cache` beside the executable (the portable CI zip);
-/// 2. the user's data dir (`~/.local/share/trust-browser/filters`,
-///    `%APPDATA%\trust-browser\filters`), for lists the user or the browser adds;
-/// 3. on Linux, `$XDG_DATA_DIRS/trust-browser/filters` (installed packages:
-///    `/usr/share/trust-browser/filters`);
+/// 2. the user's data dir (`~/.local/share/equis/filters`,
+///    `%APPDATA%\equis\filters`), for lists the user or the browser adds;
+/// 3. on Linux, `$XDG_DATA_DIRS/equis/filters` (installed packages:
+///    `/usr/share/equis/filters`);
 /// 4. in debug builds only, the repository's `filters/cache`.
 fn find_filters_dir() -> PathBuf {
     let mut candidates = Vec::new();
@@ -85,7 +88,7 @@ fn find_filters_dir() -> PathBuf {
         candidates.push(dir.join("filters/cache"));
     }
     if let Some(data) = dirs::data_dir() {
-        candidates.push(data.join("trust-browser/filters"));
+        candidates.push(data.join("equis/filters"));
     }
     #[cfg(target_os = "linux")]
     {
@@ -93,7 +96,7 @@ fn find_filters_dir() -> PathBuf {
             .ok()
             .filter(|v| !v.is_empty())
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-        candidates.extend(dirs.split(':').map(|d| PathBuf::from(d).join("trust-browser/filters")));
+        candidates.extend(dirs.split(':').map(|d| PathBuf::from(d).join("equis/filters")));
     }
     #[cfg(debug_assertions)]
     candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../filters/cache"));

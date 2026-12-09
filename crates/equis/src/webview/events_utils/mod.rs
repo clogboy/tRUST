@@ -1,8 +1,8 @@
 // Copyright © SixtyFPS GmbH <info@slint.dev>
 // SPDX-License-Identifier: MIT
 
-// tRUST: url_event_util.rs removed; address-bar input goes through
-// trust_privacy::resolve_input (private search, tracking parameters stripped).
+// Equis: url_event_util.rs removed; address-bar input goes through
+// equis_privacy::resolve_input (private search, tracking parameters stripped).
 
 mod key_event_util;
 mod pointer_event_util;

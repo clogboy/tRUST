@@ -1,18 +1,18 @@
-# Arch Linux / CachyOS package for tRUST, built from this repository checkout.
+# Arch Linux / CachyOS package for Equis, built from this repository checkout.
 #
 #   cd packaging/arch && makepkg -si
 #       Build from source and install. Long: compiles Servo (an hour or more).
 #
-#   TRUST_PREBUILT=/path/to/trust-linux-x86_64 makepkg -d
-#       Package an unpacked CI build (the trust-linux-x86_64 artifact) instead of
-#       compiling. CI does this to produce the trust-arch-x86_64 artifact.
+#   EQUIS_PREBUILT=/path/to/equis-linux-x86_64 makepkg -d
+#       Package an unpacked CI build (the equis-linux-x86_64 artifact) instead of
+#       compiling. CI does this to produce the equis-arch-x86_64 artifact.
 #
-# Install the result with:  sudo pacman -U trust-browser-git-*.pkg.tar.zst
+# Install the result with:  sudo pacman -U equis-git-*.pkg.tar.zst
 #
-# Layout (FHS): /usr/bin/trust-browser (plain "trust" is taken by p11-kit),
-# /usr/share/trust-browser/filters, /usr/share/applications, hicolor icon,
-# /usr/share/licenses/trust-browser-git. Per-user data follows XDG
-# (~/.config/tRUST, ~/.local/share/trust-browser). No install scripts: pacman's
+# Layout (FHS): /usr/bin/equis,
+# /usr/share/equis/filters, /usr/share/applications, hicolor icon,
+# /usr/share/licenses/equis-git. Per-user data follows XDG
+# (~/.config/equis, ~/.local/share/equis). No install scripts: pacman's
 # own hooks refresh the desktop and icon caches. Nothing runs as root.
 #
 # makepkg rewrites pkgver below from git (VCS package); that change need not be
@@ -22,9 +22,9 @@
 # the checkout it lives in), as are "may not be needed" for the graphics and
 # windowing libraries, which are loaded at run time (dlopen).
 
-# Maintainer: tRUST contributors <https://github.com/clogboy/tRUST>
+# Maintainer: Equis contributors <https://github.com/clogboy/tRUST>
 
-pkgname=trust-browser-git
+pkgname=equis-git
 pkgver=0.1.0
 pkgrel=1
 pkgdesc="Privacy-first web browser on the Servo engine with a Slint UI"
@@ -32,18 +32,26 @@ arch=('x86_64')
 url="https://github.com/clogboy/tRUST"
 # Source files MPL-2.0 (some MIT); the binary is GPL-3.0 as a whole (Slint), see LICENSING.md.
 license=('MPL-2.0' 'MIT' 'GPL-3.0-only')
-provides=('trust-browser')
-conflicts=('trust-browser')
+provides=('equis')
+conflicts=('equis')
+# Upgrade from the package's old name; settings move to the new folders on first start.
+replaces=('trust-browser-git')
 depends=(
   glibc libgcc libstdc++ zlib hicolor-icon-theme
   fontconfig freetype2 ttf-font
   libglvnd vulkan-icd-loader
   wayland libxkbcommon libx11 libxcb libxcursor libxi libxrandr
   ca-certificates
+  # Audio/video: Servo's media backend links the system GStreamer.
+  gstreamer gst-plugins-base-libs gst-plugins-bad-libs
 )
 makedepends=(cargo clang llvm cmake python git gperf m4 pkgconf curl)
 optdepends=(
   'vulkan-driver: hardware rendering (zero-copy GPU path)'
+  'gst-plugins-base: audio/video playback (Ogg, Vorbis, Theora, Opus)'
+  'gst-plugins-good: audio/video playback (VP8/VP9, MP4/WebM containers)'
+  'gst-plugins-bad: audio/video playback (AV1, more formats)'
+  'gst-libav: audio/video playback (H.264, AAC and other FFmpeg codecs)'
   'cargo-about: third-party licence list when building from source'
 )
 # !lto: makepkg's -flto breaks SpiderMonkey's C++ build. !debug: Servo's debug
@@ -61,11 +69,11 @@ pkgver() {
 }
 
 build() {
-  [[ -n ${TRUST_PREBUILT:-} ]] && return 0
+  [[ -n ${EQUIS_PREBUILT:-} ]] && return 0
   cd "$_root"
   export CARGO_TARGET_DIR="$srcdir/target"
   export RUSTUP_TOOLCHAIN=stable
-  cargo build -p trust-browser --profile dist --locked
+  cargo build -p equis --profile dist --locked
   bash scripts/fetch-filters.sh
   bash scripts/fetch-filters.sh --bundle "$srcdir/filters"
   if command -v cargo-about >/dev/null; then
@@ -75,26 +83,26 @@ build() {
 
 package() {
   local bin filters notices
-  if [[ -n ${TRUST_PREBUILT:-} ]]; then
-    bin="$TRUST_PREBUILT/trust"
-    filters="$TRUST_PREBUILT/filters/cache"
-    notices="$TRUST_PREBUILT/THIRD-PARTY-LICENSES.html"
+  if [[ -n ${EQUIS_PREBUILT:-} ]]; then
+    bin="$EQUIS_PREBUILT/equis"
+    filters="$EQUIS_PREBUILT/filters/cache"
+    notices="$EQUIS_PREBUILT/THIRD-PARTY-LICENSES.html"
   else
-    bin="$srcdir/target/dist/trust"
+    bin="$srcdir/target/dist/equis"
     filters="$srcdir/filters"
     notices="$srcdir/THIRD-PARTY-LICENSES.html"
   fi
 
   cd "$_root"
-  install -Dm755 "$bin" "$pkgdir/usr/bin/trust-browser"
-  install -Dm644 -t "$pkgdir/usr/share/trust-browser/filters" "$filters"/*.txt
-  [[ -f $filters/SOURCES.md ]] && install -Dm644 -t "$pkgdir/usr/share/trust-browser/filters" "$filters/SOURCES.md"
+  install -Dm755 "$bin" "$pkgdir/usr/bin/equis"
+  install -Dm644 -t "$pkgdir/usr/share/equis/filters" "$filters"/*.txt
+  [[ -f $filters/SOURCES.md ]] && install -Dm644 -t "$pkgdir/usr/share/equis/filters" "$filters/SOURCES.md"
 
-  install -Dm644 packaging/linux/trust-browser.desktop "$pkgdir/usr/share/applications/trust-browser.desktop"
-  install -Dm644 packaging/linux/trust-browser.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/trust-browser.svg"
+  install -Dm644 packaging/linux/io.github.clogboy.Equis.desktop "$pkgdir/usr/share/applications/io.github.clogboy.Equis.desktop"
+  install -Dm644 packaging/linux/io.github.clogboy.Equis.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.clogboy.Equis.svg"
 
   local licdir="$pkgdir/usr/share/licenses/$pkgname"
-  install -Dm644 -t "$licdir" LICENSE LICENSING.md LICENSES/GPL-3.0.txt crates/trust-browser/src/webview/LICENSE-MIT
+  install -Dm644 -t "$licdir" LICENSE LICENSING.md LICENSES/GPL-3.0.txt crates/equis/src/webview/LICENSE-MIT
   [[ -f $notices ]] && install -Dm644 -t "$licdir" "$notices"
   install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md
 }

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- tRUST icon: shield on the toolbar background. MPL-2.0, part of tRUST. -->
+  <!-- Equis icon: shield on the toolbar background. MPL-2.0, part of Equis. -->
   <rect x="4" y="4" width="120" height="120" rx="26" fill="#16181d"/>
   <path d="M64 18 L100 31 V60 C100 83 85 101 64 110 C43 101 28 83 28 60 V31 Z" fill="#f46623"/>
   <path d="M58 40 H70 V52 H82 V63 H70 V80 C70 85 73 87 82 86 V97 C65 99 58 93 58 81 V63 H48 V52 H58 Z" fill="#16181d"/>

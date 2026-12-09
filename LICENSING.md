@@ -1,13 +1,13 @@
 # Licensing
 
-## tRUST's own code: MPL-2.0
+## Equis's own code: MPL-2.0
 
 Everything in this repository is under the Mozilla Public License 2.0
 ([LICENSE](LICENSE)), the same licence as Servo, except:
 
 | Files | Licence | Text |
 |---|---|---|
-| `crates/trust-browser/src/webview/`, `ui/webview.slint` | MIT, © SixtyFPS GmbH (from Slint's `examples/servo`, partly modified) | [LICENSE-MIT](crates/trust-browser/src/webview/LICENSE-MIT) |
+| `crates/equis/src/webview/`, `ui/webview.slint` | MIT, © SixtyFPS GmbH (from Slint's `examples/servo`, partly modified) | [LICENSE-MIT](crates/equis/src/webview/LICENSE-MIT) |
 
 Each file's header states its licence where it differs from MPL-2.0.
 
@@ -15,7 +15,7 @@ Each file's header states its licence where it differs from MPL-2.0.
 
 A build combines our code with its dependencies. One of them, the
 [Slint](https://slint.dev) UI toolkit, is offered under a choice of GPL-3.0-only,
-Slint's Royalty-free Licence 2.0, or a commercial licence. **tRUST uses Slint under
+Slint's Royalty-free Licence 2.0, or a commercial licence. **Equis uses Slint under
 GPL-3.0-only.** A distributed build is therefore covered, as a whole, by the
 [GNU GPL v3](LICENSES/GPL-3.0.txt). This works because:
 
@@ -49,12 +49,15 @@ bundled inside it.
 | Component | Via | Licence | Notes |
 |---|---|---|---|
 | SpiderMonkey | `mozjs_sys` | MPL-2.0 | Bundles some third-party code (e.g. ICU data under Unicode-3.0) |
-| ANGLE (Windows) | `mozangle` | BSD-3-Clause | Shipped as `libEGL.dll` and `libGLESv2.dll` beside `trust.exe` |
+| ANGLE (Windows) | `mozangle` | BSD-3-Clause | Shipped as `libEGL.dll` and `libGLESv2.dll` beside `equis.exe` |
 | HarfBuzz | `harfbuzz-sys` | MIT ("Old MIT") | Compiled in |
 | AWS-LC (crypto) | `aws-lc-sys` | ISC, Apache-2.0, MIT, BSD-3-Clause | |
+| SQLite | `libsqlite3-sys` | Public domain | Compiled in (`servo-net` requests the bundled build) |
 | FreeType, Fontconfig (Linux) | system libraries | FreeType Licence / MIT-style | Linked dynamically from the user's system, not shipped |
+| GStreamer (Linux) | system libraries | LGPL-2.1-or-later | Linked dynamically from the user's system, not shipped; codec plugins (and their licences) come from the distribution's packages |
 
-GStreamer is not linked by the current build.
+Windows builds do not include GStreamer (no audio/video yet): Servo 0.7 can only load
+it from the exe's own folder, which would mean shipping it.
 
 ## Filter lists
 

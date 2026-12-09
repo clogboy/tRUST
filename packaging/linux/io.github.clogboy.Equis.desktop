@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=tRUST
+Name=Equis
 GenericName=Web Browser
 Comment=Privacy-first web browser on the Servo engine
-Exec=trust-browser %u
-Icon=trust-browser
+Exec=equis %u
+Icon=io.github.clogboy.Equis
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
-Keywords=web;browser;internet;privacy;servo;
+Keywords=web;browser;internet;privacy;servo;equis;trust;
 StartupNotify=true
-StartupWMClass=trust-browser
+StartupWMClass=io.github.clogboy.Equis

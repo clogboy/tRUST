@@ -1,6 +1,7 @@
-# tRUST — notes for Claude Code
+# Equis (formerly tRUST) — notes for Claude Code
 
-Privacy-first browser: Servo engine, Slint UI. See README.md for the
+Privacy-first browser: Servo engine, Slint UI. Renamed from tRUST to Equis; only the
+GitHub repository is still called tRUST (renaming it is the user's action). See README.md for the
 overview and LICENSING.md for licences. The user writes Dutch; reply in Dutch, keep code and comments in English.
 
 ## Two environments
@@ -13,29 +14,29 @@ overview and LICENSING.md for licences. The user writes Dutch; reply in Dutch, k
 
 ## Commands (Codespaces)
 
-- Fast tests, no Servo: `cargo test -p trust-privacy`
+- Fast tests, no Servo: `cargo test -p equis-privacy`
 - UI check: `cd tools/ui-check && npm install && npm run check`
-- Browser: `cargo build -p trust-browser` (first build is long), run with
-  `DISPLAY=:1 cargo run -p trust-browser -- [url]` (desktop on port 6080).
+- Browser: `cargo build -p equis` (first build is long), run with
+  `DISPLAY=:1 cargo run -p equis -- [url]` (desktop on port 6080).
 - `cargo fmt --all` before committing.
 
 ## Architecture
 
 - Slint owns the window and event loop and renders with wgpu. `ui/browser.slint` (which
-  imports `ui/webview.slint`) is compiled into the binary by `crates/trust-browser/build.rs`.
+  imports `ui/webview.slint`) is compiled into the binary by `crates/equis/build.rs`.
 - The UI's interface is the `BrowserWindow` component: `in` properties (state Rust
   sets) and callbacks (actions Rust handles). Wired in `app.rs`. Keep the UI free of
   logic that belongs in Rust; keep Rust free of layout.
 - `src/webview/` + `ui/webview.slint`: vendored from Slint's `examples/servo` (MIT,
-  `src/webview/LICENSE-MIT`). Keep changes there small and marked `tRUST:`; files we
-  changed say "tRUST: modified" at the top. Our hooks: `delegate.rs` (blocking, toolbar
+  `src/webview/LICENSE-MIT`). Keep changes there small and marked `Equis:`; files we
+  changed say "Equis: modified" at the top. Our hooks: `delegate.rs` (blocking, toolbar
   state, popups), `webview.rs` (privacy passed in), `webview_events.rs` (address input via
-  `trust_privacy::resolve_input`), `webview.slint` (`shortcut` callback). When Slint's
+  `equis_privacy::resolve_input`), `webview.slint` (`shortcut` callback). When Slint's
   example improves, diff against it and pull changes in.
 - `app.rs`: selects Slint's wgpu renderer, then starts Servo in the rendering notifier
   (Servo needs Slint's wgpu device). `privacy.rs`: filter engine + blocked count.
 - The vendored code calls the window `MyApp`; `main.rs` aliases it to `BrowserWindow`.
-- `trust-privacy` must not depend on Servo or Slint.
+- `equis-privacy` must not depend on Servo or Slint.
 - Servo is embedded whole through its embedding API. Our own composition lives around
   it (UI, privacy, storage). Do not plan on swapping Servo internals (JS engine, layout);
   changes inside Servo go upstream as small PRs, or as a minimal patch on a fork via
@@ -57,7 +58,13 @@ overview and LICENSING.md for licences. The user writes Dutch; reply in Dutch, k
    `referrer_url`, `is_for_main_frame`, `is_redirect`), sends
    `NetToEmbedderMsg::WebResourceRequested` to the embedder and awaits the reply: one
    round-trip through the UI thread per request. `ServoBuilder` only offers `opts`,
-   `preferences`, `event_loop_waker`, `protocol_registry`.
+   `preferences`, `event_loop_waker`, `protocol_registry`. `WebResourceLoad` is `!Send`
+   (its responder is a `dyn AbstractSender` without a `Send` bound), so it cannot be
+   handed to a worker thread either: tried and reverted. Matching takes microseconds,
+   so a worker that answers via the UI thread would only add UI wake-ups.
+   Upstream: servo/servo#48884 (content-blocker hook on `WebViewBuilder`, trait form);
+   Servo's AI policy forbids LLM-written code/PRs/issue text, so the user comments there
+   in their own words (literal translation of their own text is allowed).
    **Design for the upstream PR:** `ServoBuilder::request_filter(Arc<dyn RequestFilter>)`
    with `trait RequestFilter: Send + Sync { fn filter(&self, &WebResourceRequest)
    -> RequestFilterResult }` (`Allow` / `Block` / `Respond { headers, body }`),
@@ -99,13 +106,13 @@ waits (deserialising is fast, so the wait is short).
 ## Priorities
 
 Done: base builds (Codespaces, CI); zero-copy verified on Windows by the user (green
-GPU); pacman package; `$redirect=` stand-ins (`trust-privacy/src/resources.rs`, our own
+GPU); pacman package; `$redirect=` stand-ins (`equis-privacy/src/resources.rs`, our own
 MPL code under uBO's resource names; `Verdict::Redirect` served in `delegate.rs`).
 
 Pacman notes: `packaging/arch/PKGBUILD`, CI job `package-arch` repackages the Linux
-build in an Arch container, checked with namcap. Installed command `trust-browser`
-(`trust` is p11-kit's on Arch); app id `trust-browser` (`app.rs` `APP_ID`) must match the
-desktop file. Filter lookup order: `main.rs` `find_filters_dir`.
+build in an Arch container, checked with namcap. Installed command `equis`;
+app id `io.github.clogboy.Equis` (`app.rs` `APP_ID`) must match the desktop file and icon
+names (`packaging/linux/`). `replaces=trust-browser-git` upgrades the old package. Filter lookup order: `main.rs` `find_filters_dir`.
 
 1. HIGH (user's call): filter engine off the UI thread.
    - Serialised engine (adblock `serialize`/`deserialize`), rebuilt only when lists
@@ -117,7 +124,10 @@ desktop file. Filter lookup order: `main.rs` `find_filters_dir`.
      the engine `!Send`/`!Sync`: drop it for both parts.
    - Source page: `webview.url()` can lag behind the document making the request (seen
      on nu.nl's consent redirect); the network hook should use the request's own origin.
-2. Tabs: several webviews, Slint tab bar, Ctrl+T/W/Tab; `window.open` as a tab.
+2. Tabs: implemented (`tabs.rs`; adapter keeps `webviews` + `active`, all on one
+   rendering context; only the active tab paints and drives the toolbar). Pop-ups open
+   as tabs only within 1 s of a click/key press in the page (user activation), else
+   refused. Blocked count is per tab (`PagePrivacy` keyed by `WebViewId`).
 3. uBO-level blocking (the uBO extension itself cannot run: Servo has no WebExtensions):
    - cosmetic filters: `adblock::Engine` cosmetic resources per URL -> inject CSS;
    - scriptlets (`##+js`): load uBO's scriptlet resources into the engine, inject the
@@ -141,7 +151,11 @@ desktop file. Filter lookup order: `main.rs` `find_filters_dir`.
 5. UI language follows the system locale: Slint `@tr()` strings, translations bundled
    into the binary, locale chosen at start-up. Keep UI strings in `.slint` (English
    source strings), never hard-coded in Rust.
-6. Branding (parked by the user until after testing/optimising), then Flatpak/`.deb`.
+6. Renamed to **Equis** (user's choice, 2026-12-09): crates `equis` / `equis-privacy`,
+   command `equis`, app id `io.github.clogboy.Equis`, folders `equis` (config, data,
+   cache); `settings::migrate_from_old_name` moves the old `tRUST` / `trust-browser`
+   folders on first start. Still to do: rename the GitHub repo (user), logo. Logo idea: chariot / two horse heads crossing into an X; ASCII style.
+   Then Flatpak/`.deb` (system packages as dependencies) and a winget submission.
 7. Back to a Slint release once servo/mozjs#831 is resolved.
 
 UI icons: SVG files in `ui/icons/` via `@image-url` + `colorize`; never font glyphs
@@ -150,6 +164,21 @@ like ↻/✕ (missing from Windows' default font, shown as a box).
 ## Known limits (do not oversell these to the user)
 
 - Not all Rust: SpiderMonkey (C++), GStreamer (C), ANGLE on Windows (C++).
+- No audio/video on Windows yet: Servo 0.7's `media-gstreamer` loads GStreamer's plugins
+  from the exe's folder and `exit(1)`s if that fails, so it needs a shipped GStreamer.
+
+## Packaging: take what we can from the system (user's requirement)
+
+Keep our packages small: whatever a distribution (apt, pacman) or winget can provide
+from the official source at install time is a dependency, not something we ship.
+- Servo is built with `default-features = false` (no `bundled`): FreeType from the
+  system. Every `servo` entry in `crates/equis/Cargo.toml` must repeat it.
+  Still compiled in, not avoidable without changing Servo: SpiderMonkey, HarfBuzz
+  (servo-fonts forces `bundled`), SQLite (servo-net forces `bundled`), AWS-LC.
+- Linux: `media-gstreamer`, the system GStreamer; codecs are optdepends.
+- Windows: winget manifests in `packaging/winget/` (templates filled by the CI
+  `release` job on a `v*` tag), VC++ runtime as a winget dependency; ANGLE DLLs shipped.
+  Submitting to microsoft/winget-pkgs is the user's decision.
 - Servo's web compatibility is still limited.
 - A rare engine is itself a fingerprint; blocking does not make the user invisible.
 - Servo's multiprocess sandbox is less mature than Chromium's/Firefox's, esp. on Windows.
@@ -163,7 +192,7 @@ like ↻/✕ (missing from Windows' default font, shown as a box).
   example's Cargo.toml. That Slint rev predates "editions", so `build.rs` sets none.
 - `tools/ui-check` uses the `slint-ui` npm package (1.19.1); close enough to the pinned
   rev for checking syntax, but the Rust build is the authority.
-- Windows needs `libEGL.dll` + `libGLESv2.dll` (ANGLE) beside `trust.exe`: built by
+- Windows needs `libEGL.dll` + `libGLESv2.dll` (ANGLE) beside `equis.exe`: built by
   mozangle (`build_dlls`, via servo's `no-wgl`) into its OUT_DIR, which is
   `build/mozangle/<hash>/out/` with current cargo (older: `build/mozangle-<hash>/out/`);
   CI's package step finds either, copies them and fails if missing. Without them: panic "egl function was not loaded".

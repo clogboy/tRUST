@@ -11,11 +11,12 @@ use url::Url;
 
 use crate::privacy::PagePrivacy;
 use crate::settings::{RenderMode, Settings};
-use crate::webview::WebView;
+use crate::tabs;
+use crate::webview::{SlintServoAdapter, WebView};
 use crate::{BrowserWindow, Config, WebviewLogic};
 
 /// Desktop identity on Linux; also the installed command and data dir name.
-pub const APP_ID: &str = "trust-browser";
+pub const APP_ID: &str = "io.github.clogboy.Equis";
 
 pub fn run(config: Config) -> Result<()> {
     let settings = Settings::load();
@@ -29,7 +30,7 @@ pub fn run(config: Config) -> Result<()> {
     let privacy = Rc::new(PagePrivacy::start_loading(config.filters_dir.clone()));
 
     // Wayland app_id / X11 WM_CLASS: must match the installed desktop entry
-    // (trust-browser.desktop) so the desktop shows the right name and icon.
+    // (io.github.clogboy.Equis.desktop) so the desktop shows the right name and icon.
     slint::set_xdg_app_id(APP_ID).map_err(|e| anyhow!("cannot set app id: {e}"))?;
 
     let ui = BrowserWindow::new()?;
@@ -44,8 +45,63 @@ pub fn run(config: Config) -> Result<()> {
         ui.set_shields_enabled(shields.toggle_for(&url));
         ui.global::<WebviewLogic>().invoke_reload();
     });
-    // TODO: Servo's WebView has no stop() in 0.7 as far as known; check the API.
-    ui.on_stop(|| log::debug!("stop requested"));
+
+    // Filled once Servo has started (in the rendering notifier below).
+    let engine: Rc<RefCell<Option<Rc<SlintServoAdapter>>>> = Rc::new(RefCell::new(None));
+    let current_webview = {
+        let engine = engine.clone();
+        move || engine.borrow().as_ref().and_then(|adapter| adapter.try_webview())
+    };
+
+    // Servo 0.7's WebView has no stop(); the page's own window.stop() does the same.
+    let webview = current_webview.clone();
+    ui.on_stop(move || {
+        if let Some(webview) = webview() {
+            webview.evaluate_javascript("window.stop()", |_| {});
+        }
+    });
+
+    // Tabs (crate::tabs). The adapter exists once Servo has started.
+    tabs::init_model(&ui);
+    let adapter = {
+        let engine = engine.clone();
+        move || engine.borrow().clone()
+    };
+    let (weak, get) = (ui.as_weak(), adapter.clone());
+    ui.on_new_tab(move || {
+        let Some(adapter) = get() else { return };
+        tabs::open(&weak, &adapter, Url::parse("about:blank").expect("valid URL"));
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_focus_address_bar();
+        }
+    });
+    let (weak, get) = (ui.as_weak(), adapter.clone());
+    ui.on_close_tab(move |index| {
+        if let (Some(adapter), Ok(index)) = (get(), usize::try_from(index)) {
+            tabs::close(&weak, &adapter, index);
+        }
+    });
+    let (weak, get) = (ui.as_weak(), adapter.clone());
+    ui.on_select_tab(move |index| {
+        if let (Some(adapter), Ok(index)) = (get(), usize::try_from(index)) {
+            tabs::select(&weak, &adapter, index);
+        }
+    });
+    let (weak, get) = (ui.as_weak(), adapter.clone());
+    ui.on_cycle_tab(move |step| {
+        if let Some(adapter) = get() {
+            tabs::cycle(&weak, &adapter, step);
+        }
+    });
+
+    let weak = ui.as_weak();
+    let webview = current_webview.clone();
+    ui.on_zoom(move |step| {
+        let (Some(ui), Some(webview)) = (weak.upgrade(), webview()) else { return };
+        let zoom = next_zoom(webview.page_zoom(), step);
+        webview.set_page_zoom(zoom);
+        ui.set_zoom_percent((zoom * 100.0).round() as i32);
+    });
 
     let weak = ui.as_weak();
     let filters_dir = config.filters_dir.clone();
@@ -68,7 +124,6 @@ pub fn run(config: Config) -> Result<()> {
         }
     });
 
-    let engine = Rc::new(RefCell::new(None));
     let engine_slot = engine.clone();
     let weak = ui.as_weak();
     let start_url: SharedString = config.start_url.as_str().into();
@@ -86,6 +141,7 @@ pub fn run(config: Config) -> Result<()> {
             let Some(ui) = weak.upgrade() else { return };
             let adapter =
                 WebView::new(ui, start_url.clone(), device.clone(), queue.clone(), privacy.clone());
+            tabs::refresh(&weak, &adapter);
             *engine_slot.borrow_mut() = Some(adapter);
         })
         .map_err(|e| anyhow!("cannot install rendering notifier: {e:?}"))?;
@@ -98,6 +154,19 @@ pub fn run(config: Config) -> Result<()> {
         adapter.shutdown();
     }
     Ok(())
+}
+
+/// Zoom levels for Ctrl +/-, as in common browsers.
+const ZOOM_LEVELS: [f32; 14] =
+    [0.3, 0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.2, 1.33, 1.5, 1.7, 2.0, 2.4, 3.0];
+
+/// The zoom level one `step` (-1 / +1) from `current`; 0 resets to 100%.
+fn next_zoom(current: f32, step: i32) -> f32 {
+    match step.signum() {
+        0 => 1.0,
+        1 => ZOOM_LEVELS.iter().copied().find(|&z| z > current + 0.001).unwrap_or(current),
+        _ => ZOOM_LEVELS.iter().rev().copied().find(|&z| z < current - 0.001).unwrap_or(current),
+    }
 }
 
 /// Start a new instance on the same page; the caller then quits this one.

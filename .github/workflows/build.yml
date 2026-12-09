@@ -1,10 +1,11 @@
-# Builds tRUST for Linux and Windows from the same code.
+# Builds Equis for Linux and Windows from the same code.
 # Download the result on any PC: Actions tab -> run -> Artifacts. No Rust needed.
 name: build
 
 on:
   push:
     branches: [master]
+    tags: ['v*'] # a tag also publishes a GitHub Release (job "release")
   pull_request:
   workflow_dispatch:
 
@@ -35,7 +36,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: check
-      - run: cargo test -p trust-privacy
+      - run: cargo test -p equis-privacy
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -54,10 +55,10 @@ jobs:
         include:
           - os: ubuntu-24.04
             name: linux-x86_64
-            exe: trust
+            exe: equis
           - os: windows-2022
             name: windows-x86_64
-            exe: trust.exe
+            exe: equis.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
     steps:
@@ -98,7 +99,7 @@ jobs:
           key: dist
 
       - name: Build
-        run: cargo build -p trust-browser --profile dist --locked
+        run: cargo build -p equis --profile dist --locked
 
       - name: Filter lists
         shell: bash
@@ -113,8 +114,8 @@ jobs:
         shell: bash
         run: |
           target="${CARGO_TARGET_DIR:-target}"
-          mkdir -p dist/trust
-          cp "$target/dist/${{ matrix.exe }}" dist/trust/
+          mkdir -p dist/equis
+          cp "$target/dist/${{ matrix.exe }}" dist/equis/
           if [ "$RUNNER_OS" = "Windows" ]; then
             # ANGLE: Servo's no-wgl feature has mozangle build libEGL.dll and
             # libGLESv2.dll into its OUT_DIR; surfman loads them at run time from
@@ -132,28 +133,28 @@ jobs:
                 exit 1
               fi
               echo "using $src"
-              cp "$src" dist/trust/
+              cp "$src" dist/equis/
             done
           fi
           # Only lists whose licence allows redistribution (filters/lists.txt).
-          bash scripts/fetch-filters.sh --bundle dist/trust/filters/cache
+          bash scripts/fetch-filters.sh --bundle dist/equis/filters/cache
           # Licences: ours, the texts we rely on, and every crate in the binary.
-          cp README.md LICENSE LICENSING.md dist/trust/
-          cp -r LICENSES dist/trust/
-          cargo about generate about.hbs -o dist/trust/THIRD-PARTY-LICENSES.html
+          cp README.md LICENSE LICENSING.md dist/equis/
+          cp -r LICENSES dist/equis/
+          cargo about generate about.hbs -o dist/equis/THIRD-PARTY-LICENSES.html
           # GPLv3 (Slint) requires the corresponding source: this exact commit.
           printf 'Source code of this build:\n%s/%s/tree/%s\n' \
-            "${{ github.server_url }}" "${{ github.repository }}" "${{ github.sha }}" > dist/trust/SOURCE.txt
-          ls -la dist/trust
+            "${{ github.server_url }}" "${{ github.repository }}" "${{ github.sha }}" > dist/equis/SOURCE.txt
+          ls -la dist/equis
 
       - uses: actions/upload-artifact@v7
         with:
-          name: trust-${{ matrix.name }}
-          path: dist/trust
+          name: equis-${{ matrix.name }}
+          path: dist/equis
           retention-days: 14
 
   # Pacman package (Arch Linux, CachyOS) from the Linux build above: no second
-  # Servo compile. Install with: sudo pacman -U trust-browser-git-*.pkg.tar.zst
+  # Servo compile. Install with: sudo pacman -U equis-git-*.pkg.tar.zst
   package-arch:
     needs: build
     runs-on: ubuntu-24.04
@@ -166,7 +167,7 @@ jobs:
           fetch-depth: 0 # pkgver counts commits
       - uses: actions/download-artifact@v8
         with:
-          name: trust-linux-x86_64
+          name: equis-linux-x86_64
           path: prebuilt
       - name: makepkg
         run: |
@@ -174,13 +175,48 @@ jobs:
           useradd -m builder
           chown -R builder: "$GITHUB_WORKSPACE"
           cd packaging/arch
-          sudo -u builder env TRUST_PREBUILT="$GITHUB_WORKSPACE/prebuilt" makepkg -d -f --noconfirm
+          sudo -u builder env EQUIS_PREBUILT="$GITHUB_WORKSPACE/prebuilt" makepkg -d -f --noconfirm
           pacman -Qlp ./*.pkg.tar.zst
       - name: namcap (Arch packaging checks)
         working-directory: packaging/arch
         run: namcap PKGBUILD ./*.pkg.tar.zst || true
       - uses: actions/upload-artifact@v7
         with:
-          name: trust-arch-x86_64
+          name: equis-arch-x86_64
           path: packaging/arch/*.pkg.tar.zst
           retention-days: 14
+
+  # Tag vX.Y.Z: publish the builds as a GitHub Release, with stable download URLs
+  # for package managers, and the winget manifests filled in for that release.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, package-arch]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Archives and winget manifests
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir -p out
+          # The zip keeps the equis/ folder: the winget manifest points at equis\equis.exe.
+          (mkdir -p win && cp -r artifacts/equis-windows-x86_64 win/equis && cd win && zip -qr ../out/equis-windows-x86_64.zip equis)
+          (mkdir -p lin && cp -r artifacts/equis-linux-x86_64 lin/equis && chmod +x lin/equis/equis && tar -C lin -czf out/equis-linux-x86_64.tar.gz equis)
+          cp artifacts/equis-arch-x86_64/*.pkg.tar.zst out/
+          url="${{ github.server_url }}/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}/equis-windows-x86_64.zip"
+          sha=$(sha256sum out/equis-windows-x86_64.zip | cut -d' ' -f1)
+          for f in packaging/winget/*.yaml; do
+            sed -e "s|\${VERSION}|$version|g" -e "s|\${URL}|$url|g" -e "s|\${SHA256}|$sha|g" \
+              -e '/TEMPLATE/d' "$f" > "out/$(basename "$f")"
+          done
+          ls -la out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --title "$GITHUB_REF_NAME" --generate-notes \
+            --notes "Builds of ${{ github.sha }}. Corresponding source: this tag."

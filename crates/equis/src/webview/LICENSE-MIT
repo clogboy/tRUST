@@ -1,6 +1,6 @@
 The files in this folder, and ui/webview.slint, come from the Slint project's
 Servo example (https://github.com/slint-ui/slint, examples/servo), some with
-changes for tRUST (marked "tRUST: modified" at the top of the file).
+changes for Equis (marked "Equis: modified" at the top of the file).
 They are licensed under the MIT license:
 
 Copyright © SixtyFPS GmbH <info@slint.dev>
